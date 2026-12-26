@@ -154,6 +154,8 @@ int game_init(const char* windowTitle, bool isMapper, int font, int flags, int a
     video_options.fullscreen = true;
     video_options.scale = 1;
 
+#ifndef __3DS__
+    // The 3DS views assume 640x480, so a PC f1_res.ini must not change it.
     Config resolutionConfig;
     if (config_init(&resolutionConfig)) {
         if (config_load(&resolutionConfig, "f1_res.ini", false)) {
@@ -181,6 +183,7 @@ int game_init(const char* windowTitle, bool isMapper, int font, int flags, int a
         }
         config_exit(&resolutionConfig);
     }
+#endif
 
     initWindow(&video_options, flags);
     palette_init();

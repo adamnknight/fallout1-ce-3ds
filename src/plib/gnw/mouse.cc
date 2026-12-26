@@ -732,8 +732,8 @@ static void ctr_mouse_clip()
                 ctr_rectMap.active == DISPLAY_FIELD) {
             if (mouse_hotx + mouse_x < src_x) {
                 mouse_x = src_x - mouse_hotx;
-            } else if (mouse_hotx + mouse_x > src_x + src_w) {
-                mouse_x = src_x + src_w - mouse_hotx;
+            } else if (mouse_hotx + mouse_x > src_x + (src_w-1)) {
+                mouse_x = src_x + (src_w-1) - mouse_hotx;
             }
 
             if (mouse_hoty + mouse_y < src_y) {
