@@ -75,9 +75,22 @@ void setSaveSlotOffset(int count);
 int getIndicatorSlotNum();
 void setIndicatorSlotNum(int count);
 
-void setRectMapPos(rectMap_e rectmap, float x, float y, float w, float h, bool isTop);
+// 1:1 view of the 640x480 game screen, used for everything except gameplay.
+// The top screen shows 400x240 starting at (top_x, top_y), the bottom screen
+// 320x240 (320x160 for movies) starting at (bot_x, bot_y).
+struct ctr_view_t {
+    int top_x, top_y;
+    int bot_x, bot_y;
+};
+extern ctr_view_t ctr_view;
 
-int setRectMapScaled(bool scaled_rect_top, float rawScaleFactor);
+// Pans the view so that the cursor stays visible.
+void ctr_view_follow(int mouse_x);
+// Fixed rows with a manually panned column, for movies.
+void ctr_view_movie(int pan_dx);
+
+// Sizes the gameplay view for the screen it is on, without scaling.
+void setRectMapField(bool isTop);
 
 void setActiveRectMap(rectMap_e rectmap);
 void setPreviousRectMap(int index);

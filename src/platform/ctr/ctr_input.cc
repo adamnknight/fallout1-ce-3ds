@@ -35,8 +35,6 @@ namespace fallout {
 #define KEY_HELD(x) (ctr_input.frame.kHeld & x)
 #define KEY_RELEASED(x) (!(ctr_input.frame.kHeld & x) && (oldpad & x))
 
-#define MAX_OFFSET 240
-
 #define ABOUT_INPUT_MAX_SIZE 128
 #define MAX_DICT_WORDS 100
 
@@ -45,11 +43,6 @@ ctr_input_t ctr_input;
 static u8 key_combi_flags = FLAG_NONE;
 static u32 oldpad = 0;
 static bool scaled_rect_top = false;
-static float previousSliderState = -1.0f;
-static float manualScaleFactor = 0.0f;
-
-int offsetX = 0;
-int offsetY = 0;
 
 static SwkbdDictWord words[MAX_DICT_WORDS];
 static int num_words;
@@ -64,76 +57,32 @@ void ctr_input_center_mouse(void)
     mouse_show();
 }
 
-void input_touch_to_texture(rectMap_e rectmap, int touch_x, int touch_y, int *originalX, int *originalY)
-{
-    for (int i = 0; i < numRectsInMap[rectmap]; ++i) {
-
-    rectMap_t *dstRect = rectMaps[rectmap][i];
-
-        if (touch_x >= dstRect->dst_x && touch_x < (dstRect->dst_x + dstRect->dst_w) &&
-            touch_y >= (240 - (dstRect->dst_y + dstRect->dst_h)) && touch_y < (240 - dstRect->dst_y)) {
-
-            rectMap_t *srcRect = rectMaps[rectmap][i];
-
-            float x_scale = dstRect->dst_w / srcRect->src_w;
-            float y_scale = dstRect->dst_h / srcRect->src_h;
-
-            float adjusted_touch_x = touch_x - dstRect->dst_x;
-            float adjusted_touch_y = touch_y - (240 - (dstRect->dst_y + dstRect->dst_h));
-
-            *originalX = (adjusted_touch_x / x_scale) + srcRect->src_x;
-            *originalY = (adjusted_touch_y / y_scale) + srcRect->src_y;
-        }
-    }
-}
-
 void ctr_input_get_touch(int *newX, int *newY)
 {
-    switch (ctr_rectMap.active)
-    {
-        case DISPLAY_FULL:
-            *newX = (ctr_input.frame.touchX * screenGetWidth()) / 320;
-            *newY = (ctr_input.frame.touchY * screenGetHeight()) / 240;
-            break;
-        case DISPLAY_CHAR:
-            input_touch_to_texture(DISPLAY_CHAR,
-                    ctr_input.frame.touchX, ctr_input.frame.touchY, newX, newY);
+    int x = ctr_input.frame.touchX;
+    int y = ctr_input.frame.touchY;
 
-            if ((ctr_input.frame.touchY > 30) && (ctr_input.frame.touchY < 215)) {
-                if (offsetY_char <= 240) {
-                    *newY += offsetY_char;
-                    *newX -= 330;
-                } else if ((offsetY_char > 240) && (offsetY_char <= 480)) {
-                    int visableTop = 480 - offsetY_char;
+    if (ctr_rectMap.active == DISPLAY_FIELD) {
+        *newX = rectMaps[DISPLAY_FIELD][0]->src_x + x;
+        *newY = rectMaps[DISPLAY_FIELD][0]->src_y + y;
+    } else if (ctr_rectMap.active == DISPLAY_GUI) {
+        // The interface bar: find the piece under the stylus. Screen
+        // coordinates of the rects count upwards from the bottom.
+        for (int i = 0; i < numRectsInMap[DISPLAY_GUI]; ++i) {
+            rectMap_t *rect = rectMaps[DISPLAY_GUI][i];
+            int top = 240 - (rect->dst_y + rect->dst_h);
 
-                    if (ctr_input.frame.touchY <= visableTop) {
-                        *newY += offsetY_char;
-                        *newX -= 330;
-                    } else {
-                        *newY += (-visableTop);
-                        *newX -= 10;
-                    }
-                } else if (offsetY_char > 480) {
-                    *newY += offsetY_char-480;
-                    *newX -= 10;
-                }
+            if (x >= rect->dst_x && x < rect->dst_x + rect->dst_w &&
+                    y >= top && y < top + rect->dst_h) {
+                *newX = rect->src_x + (x - rect->dst_x);
+                *newY = rect->src_y + (y - top);
             }
-            if (isAgeWindow)
-                input_touch_to_texture(DISPLAY_CHAR_EDIT_AGE,
-                        ctr_input.frame.touchX, ctr_input.frame.touchY, newX, newY);
-
-            if (isSexWindow)
-                input_touch_to_texture(DISPLAY_CHAR_EDIT_SEX,
-                        ctr_input.frame.touchX, ctr_input.frame.touchY, newX, newY);
-            break;
-        case DISPLAY_LOADSAVE:
-            input_touch_to_texture(DISPLAY_LOADSAVE_SLOT,
-                    ctr_input.frame.touchX, ctr_input.frame.touchY, newX, newY);
-            *newY += getSaveSlotOffset();
-        default:
-            input_touch_to_texture(ctr_rectMap.active,
-                    ctr_input.frame.touchX, ctr_input.frame.touchY, newX, newY);
-            break;
+        }
+    } else {
+        *newX = ctr_view.bot_x + x;
+        *newY = ctr_view.bot_y + y;
+        if (*newY > 479)
+            *newY = 479;
     }
 }
 
@@ -145,9 +94,6 @@ void ctr_input_process(void)
                 (e.type == SDL_FINGERDOWN || e.type == SDL_FINGERUP || e.type == SDL_FINGERMOTION)) {
             float touchX = e.tfinger.x * 320;
             float touchY = e.tfinger.y * 240;
-
-            offsetX = touchX * MAX_OFFSET / 320;
-            offsetY = 240 - (touchY * MAX_OFFSET / 240);
 
             ctr_input.frame.touchX = touchX;
             ctr_input.frame.touchY = touchY;
@@ -174,28 +120,13 @@ void ctr_input_process(void)
     ctr_input.frame.kHeld = hidKeysHeld();
 
     if ((ctr_rectMap.active == DISPLAY_FIELD) || (ctr_rectMap.active == DISPLAY_GUI)) {
-        float scaleFactorToUse;
-        float currentSliderState = osGet3DSliderState();
-        int sliderChanged = (currentSliderState != previousSliderState);
-
-        if (key_combi_flags & (FLAG_SELECT_DDOWN | FLAG_SELECT_DUP)) {
-            scaleFactorToUse = manualScaleFactor;
-        } else if (sliderChanged) {
-            scaleFactorToUse = currentSliderState;
-            previousSliderState = currentSliderState;
-        } else if (scaled_rect_top == (ctr_rectMap.active == DISPLAY_GUI)) {
+        bool isTop = (ctr_rectMap.active == DISPLAY_GUI);
+        if (scaled_rect_top == isTop)
             return;
-        } else {
-            scaleFactorToUse = -1.0f;
-        }
-        scaled_rect_top = (ctr_rectMap.active == DISPLAY_GUI);
 
-        if (setRectMapScaled(scaled_rect_top, scaleFactorToUse) == 0) {
-            mouse_hide();
-            mouse_set_position(offsetX_field + (rectMaps[DISPLAY_FIELD][0]->src_w / 2),
-                    offsetY_field + (rectMaps[DISPLAY_FIELD][0]->src_h / 2));
-            mouse_show();
-        }
+        scaled_rect_top = isTop;
+        setRectMapField(isTop);
+        ctr_input_center_mouse();
     }
 }
 
@@ -210,9 +141,8 @@ void input_frame_axis(int *delta_x, int *delta_y)
     int moveX;
     int moveY;
 
-    if ((ctr_rectMap.active == DISPLAY_FULL) || (ctr_rectMap.active == DISPLAY_FIELD) ||
-            (ctr_rectMap.active == DISPLAY_GUI) || (ctr_rectMap.active == DISPLAY_WORLDMAP) ||
-            (ctr_rectMap.active == DISPLAY_CHAR_SELECT) || (ctr_rectMap.active == DISPLAY_CHAR)) {
+    // The cursor also pans the view, so it has to move on every menu.
+    if ((ctr_rectMap.active != DISPLAY_MOVIE) && (ctr_rectMap.active != DISPLAY_SPLASH)) {
 
         circlePosition circle;
         hidCircleRead(&circle);
@@ -244,16 +174,6 @@ void input_frame_axis(int *delta_x, int *delta_y)
                     *delta_x += moveX;
                     *delta_y += moveY;
                 }
-            }
-        } else if (ctr_rectMap.active == DISPLAY_CHAR) {
-            if (!isAgeWindow && !isSexWindow) {
-                offsetY_char += moveY;
-
-                if (offsetY_char < 0)
-                    offsetY_char=0;
-
-                if (offsetY_char > 525)
-                    offsetY_char=525;
             }
         } else {
             *delta_x += moveX;
@@ -288,22 +208,6 @@ void input_frame_buttons(int *delta_x, int *delta_y, int *buttons)
         key_combi_flags |= FLAG_SELECT_DLEFT;
     }
 #endif
-    if (KEY_HELD(KEY_SELECT) && KEY_PRESS(KEY_DDOWN)) {
-        manualScaleFactor -= 0.2f; // zoom out
-        if (manualScaleFactor < 0.0f) {
-            manualScaleFactor = 0.0f;
-        }
-        key_combi_flags |= FLAG_SELECT_DDOWN;
-    }
-
-    if (KEY_HELD(KEY_SELECT) && KEY_PRESS(KEY_DUP)) {
-        manualScaleFactor += 0.2f; // zoom in
-        if (manualScaleFactor > 1.0f) {
-            manualScaleFactor = 1.0f;
-        }
-        key_combi_flags |= FLAG_SELECT_DUP;
-    }
-
     if (KEY_RELEASED(KEY_START)) {
         if (key_combi_flags) {
             key_combi_flags = FLAG_NONE;
@@ -330,10 +234,7 @@ void input_frame_buttons(int *delta_x, int *delta_y, int *buttons)
             *buttons |= MOUSE_STATE_RIGHT_BUTTON_DOWN;
         }
 
-        if ((ctr_rectMap.active == DISPLAY_FULL) ||
-                (ctr_rectMap.active == DISPLAY_FIELD) || (ctr_rectMap.active == DISPLAY_GUI) ||
-                (ctr_rectMap.active == DISPLAY_WORLDMAP) || (ctr_rectMap.active == DISPLAY_CHAR_SELECT) ||
-                (ctr_rectMap.active == DISPLAY_CHAR)) {
+        if ((ctr_rectMap.active != DISPLAY_MOVIE) && (ctr_rectMap.active != DISPLAY_SPLASH)) {
             if (KEY_HELD(KEY_R)) {
                 *buttons |= MOUSE_STATE_LEFT_BUTTON_DOWN;
             }
@@ -580,14 +481,10 @@ int ctr_input_swkbd(const char *hintText, const char *inText, char *outText)
 void ctr_input_init(void)
 {
     ctr_input.input = INPUT_TOUCH;
-    previousSliderState = osGet3DSliderState();
 
-    if (setRectMapScaled(true, 0) == 0) {
-        mouse_hide();
-        mouse_set_position(offsetX_field + (rectMaps[DISPLAY_FIELD][0]->src_w / 2),
-                offsetY_field + (rectMaps[DISPLAY_FIELD][0]->src_h / 2));
-        mouse_show();
-    }
+    scaled_rect_top = true;
+    setRectMapField(true);
+    ctr_input_center_mouse();
 }
 
 void ctr_input_exit(void)

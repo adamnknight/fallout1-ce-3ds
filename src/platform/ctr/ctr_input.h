@@ -26,9 +26,6 @@ typedef struct {
 } ctr_input_t;
 extern ctr_input_t ctr_input;
 
-extern int offsetX;
-extern int offsetY;
-
 extern float offsetX_field;
 extern float offsetY_field;
 

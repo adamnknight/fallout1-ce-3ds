@@ -10,15 +10,14 @@
 
 namespace fallout {
 
-#define MIN_SCALE_FACTOR 0.4167
+#define GAME_WIDTH 640
+#define FIELD_HEIGHT 380
 
-#define MIN_SCALE_X 320
-#define MIN_SCALE_Y 240
+#define TOP_WIDTH 400
+#define BOTTOM_WIDTH 320
+#define SCREEN_HEIGHT 240
 
-#define MAX_SCALE_X 640
-#define MAX_SCALE_Y 480
-
-#define SCALE_STEP 0.1
+#define MOVIE_TOP_Y 80
 
 rectMap_t ***rectMaps = { NULL };
 int *numRectsInMap = { NULL };
@@ -27,8 +26,6 @@ int indicatorSlotNum = 0;
 
 int saveSlotCursor = 4;
 float saveSlotOffset = 0.f;
-
-static float scaleFactor = 1.f;
 
 float offsetX_field = 160.f;
 float offsetY_field = 40.f;
@@ -40,6 +37,42 @@ bool isAgeWindow = false;
 bool isSexWindow = false;
 
 int offsetY_char = 0;
+
+ctr_view_t ctr_view = { 40, 0, 80, SCREEN_HEIGHT };
+
+static int clamp_int(int value, int low, int high)
+{
+    return value < low ? low : (value > high ? high : value);
+}
+
+// The top screen stays centred over the bottom one except near the edges,
+// where the bottom one carries on so that every pixel can be reached.
+static void view_set_x(int bot_x)
+{
+    ctr_view.bot_x = clamp_int(bot_x, 0, GAME_WIDTH - BOTTOM_WIDTH);
+    ctr_view.top_x = clamp_int(ctr_view.bot_x - (TOP_WIDTH - BOTTOM_WIDTH) / 2, 0, GAME_WIDTH - TOP_WIDTH);
+}
+
+void ctr_view_follow(int mouse_x)
+{
+    int bot_x = ctr_view.bot_x;
+
+    if (mouse_x < bot_x)
+        bot_x = mouse_x;
+    else if (mouse_x > bot_x + BOTTOM_WIDTH - 1)
+        bot_x = mouse_x - (BOTTOM_WIDTH - 1);
+
+    view_set_x(bot_x);
+    ctr_view.top_y = 0;
+    ctr_view.bot_y = SCREEN_HEIGHT;
+}
+
+void ctr_view_movie(int pan_dx)
+{
+    view_set_x(ctr_view.bot_x + pan_dx);
+    ctr_view.top_y = MOVIE_TOP_Y;
+    ctr_view.bot_y = MOVIE_TOP_Y + SCREEN_HEIGHT;
+}
 
 
 void setSaveSlotOffset(int count)
@@ -105,87 +138,25 @@ rectMap_e getPreviousRectMap(int index)
     return DISPLAY_FULL;
 }
 
-void setRectMapPos(rectMap_e rectmap, float x, float y, float w, float h, bool isTop)
+void setRectMapField(bool isTop)
 {
-    rectMaps[rectmap][0]->src_x = x;
-    rectMaps[rectmap][0]->src_y = y;
-    rectMaps[rectmap][0]->src_w = w;
-    rectMaps[rectmap][0]->src_h = h;
+    rectMap_t *field = rectMaps[DISPLAY_FIELD][0];
+    int width = isTop ? TOP_WIDTH : BOTTOM_WIDTH;
 
-    float maxDstWidth = isTop ? 400.f : 320.f;
+    offsetX_field_scaled_max = GAME_WIDTH - width;
+    offsetY_field_scaled_max = FIELD_HEIGHT - SCREEN_HEIGHT;
 
-    const float maxDstHeight = 240.f;
+    offsetX_field = clamp_int(offsetX_field, 0, offsetX_field_scaled_max);
+    offsetY_field = clamp_int(offsetY_field, 0, offsetY_field_scaled_max);
 
-    float aspectRatio = w / h;
-
-    float newWidth, newHeight;
-    if (maxDstWidth / maxDstHeight > aspectRatio) {
-        newHeight = maxDstHeight;
-        newWidth = maxDstHeight * aspectRatio;
-    } else {
-        newWidth = maxDstWidth;
-        newHeight = maxDstWidth / aspectRatio;
-    }
-
-    float newX = (maxDstWidth - newWidth) / 2.f;
-    float newY = (maxDstHeight - newHeight) / 2.f;
-
-    rectMaps[rectmap][0]->dst_x = newX;
-    rectMaps[rectmap][0]->dst_y = newY;
-    rectMaps[rectmap][0]->dst_w = newWidth;
-    rectMaps[rectmap][0]->dst_h = newHeight;
-}
-
-int setRectMapScaled(bool scaled_rect_top, float rawScaleFactor)
-{
-    if (rawScaleFactor != -1.0) {
-        float newScaleFactor = roundf(rawScaleFactor / SCALE_STEP) * SCALE_STEP;
-
-        if (newScaleFactor < 0.0f) newScaleFactor = 0.0f;
-        if (newScaleFactor > 1.0f) newScaleFactor = 1.0f;
-
-        if (scaleFactor == newScaleFactor)
-            return -1;
-
-        scaleFactor = newScaleFactor;
-    }
-
-    float mappedScaleFactor = MIN_SCALE_FACTOR + (scaleFactor * (1.0f - MIN_SCALE_FACTOR));
-
-    int scaled_x = roundf(MAX_SCALE_X - (MAX_SCALE_X - MIN_SCALE_X) * mappedScaleFactor);
-    int scaled_y = roundf(MAX_SCALE_Y - (MAX_SCALE_Y - MIN_SCALE_Y) * mappedScaleFactor);
-
-    if (scaled_rect_top)
-        scaled_x += roundf(160 - (80 * mappedScaleFactor));
-
-    rectMaps[DISPLAY_FIELD][0]->src_w = scaled_x;
-    rectMaps[DISPLAY_FIELD][0]->src_h = scaled_y;
-
-    offsetX_field_scaled_max = MAX_SCALE_X - scaled_x;
-    offsetY_field_scaled_max = MAX_SCALE_Y - scaled_y;
-
-    if (offsetY_field_scaled_max >= 100)
-        offsetY_field_scaled_max -= 100;
-
-    if (offsetY_field < 0)
-        offsetY_field = 0;
-    if (offsetY_field > offsetY_field_scaled_max)
-        offsetY_field = offsetY_field_scaled_max;
-
-    if (offsetX_field < 0)
-        offsetX_field = 0;
-    if (offsetX_field > offsetX_field_scaled_max)
-        offsetX_field = offsetX_field_scaled_max;
-
-    rectMaps[DISPLAY_FIELD][0]->src_x = offsetX_field;
-    rectMaps[DISPLAY_FIELD][0]->src_y = offsetY_field;
-
-    setRectMapPos(DISPLAY_FIELD,
-            rectMaps[DISPLAY_FIELD][0]->src_x, rectMaps[DISPLAY_FIELD][0]->src_y,
-            rectMaps[DISPLAY_FIELD][0]->src_w, rectMaps[DISPLAY_FIELD][0]->src_h,
-            scaled_rect_top);
-
-    return 0;
+    field->src_x = offsetX_field;
+    field->src_y = offsetY_field;
+    field->src_w = width;
+    field->src_h = SCREEN_HEIGHT;
+    field->dst_x = 0;
+    field->dst_y = 0;
+    field->dst_w = width;
+    field->dst_h = SCREEN_HEIGHT;
 }
 
 void addRectMap(rectMap_e rectmap, int map_index, float src_x, float src_y, float src_w, float src_h,
@@ -252,88 +223,19 @@ void ctr_rectmap_init()
 {
     rectmap_init();
 
-    addRectMap(DISPLAY_FULL,              0,   0,   0, 640, 480,   0,   0, 320, 240);
+    // Source and destination sizes must always match: nothing is scaled.
     addRectMap(DISPLAY_FIELD,             0,   0,   0, 400, 240,   0,   0, 400, 240);
-    addRectMap(DISPLAY_MOVIE,             0, 105,  80, 430, 320,  40,   0, 320, 240);
-    addRectMap(DISPLAY_MOVIE_SUB,         0, 105, 401, 430,  80,   0,  60, 320, 120);
-    addRectMap(DISPLAY_MAIN,              0, 400,  25, 215, 230,  43,   0, 234, 240);
 
     addRectMap(DISPLAY_GUI,               0,   5, 380, 200, 100,   0, 100, 200, 100); // monitor
-    addRectMap(DISPLAY_GUI,               1, 520, 380, 140, 100, 200, 100, 140, 100); // skill pip
+    addRectMap(DISPLAY_GUI,               1, 520, 380, 120, 100, 200, 100, 120, 100); // skill pip
     addRectMap(DISPLAY_GUI,               2, 200, 380, 320, 100,   0,   0, 320, 100); // weapon
 
-    addRectMap(DISPLAY_GUI_INDICATOR,     0,   0, 359, 127,  21,   0, 200, 127,  20); // stat indicator
-    addRectMap(DISPLAY_GUI_INDICATOR,     1, 130, 359, 127,  21, 193, 200, 127,  20); // stat indicator
-    addRectMap(DISPLAY_GUI_INDICATOR,     2, 260, 359, 127,  21,   0, 220, 127,  20); // stat indicator
-    addRectMap(DISPLAY_GUI_INDICATOR,     3, 390, 359, 127,  21, 193, 220, 127,  20); // stat indicator
-
-    addRectMap(DISPLAY_PAUSE,             0, 240,  72, 160, 215,  71,   0, 178, 240);
-
-    addRectMap(DISPLAY_DIALOG_TOP,        0,  80,   0, 480, 290,   0,   0, 397, 240);
-    addRectMap(DISPLAY_DIALOG_TOP,        1, 130, 230, 390,  60,  10,   0, 380,  60); // dialog
-
-    addRectMap(DISPLAY_DIALOG,            0, 145, 320, 345, 160,   0,  80, 320, 160); // bottom dialog
-    addRectMap(DISPLAY_DIALOG,            1,   5, 440,  70,  37,  45,  10,  70,  37); // bottom review
-    addRectMap(DISPLAY_DIALOG,            2, 575, 324,  50,  28, 135,  15,  50,  28); // bottom barter
-    addRectMap(DISPLAY_DIALOG,            3, 575, 399,  50,  28, 210,  15,  50,  28); // bottom about
-    addRectMap(DISPLAY_DIALOG,            4,   5, 417,  70,  18,  48,  52,  70,  18); // bottom review text
-    addRectMap(DISPLAY_DIALOG,            5, 565, 305,  70,  18, 125,  52,  70,  18); // bottom barter text
-    addRectMap(DISPLAY_DIALOG,            6, 565, 360,  70,  35, 200,  44,  70,  35); // bottom about text
-
-    addRectMap(DISPLAY_SKILLDEX,          0, 465,  50, 165, 140,  10,  50, 150, 140);
-    addRectMap(DISPLAY_SKILLDEX,          1, 465, 195, 165, 140, 160,  50, 150, 140);
-    addRectMap(DISPLAY_SKILLDEX,          2, 497,  14, 90,   29, 105, 195, 110,  35); // skilldex
-    addRectMap(DISPLAY_SKILLDEX,          3, 485, 339, 117,  24, 102,  10, 117,  24); // cancel
-
-    addRectMap(DISPLAY_INVENTORY,         0,  95,  10, 470, 357,   0,   0, 320, 240);
-    addRectMap(DISPLAY_INVENTORY_USE,     0,  80,   0, 290, 375,  52,   0, 215, 240); // single small inventory
-    addRectMap(DISPLAY_INVENTORY_LOOT,    0,  95,  10, 505, 360,   0,   0, 320, 240);
-
-    addRectMap(DISPLAY_INVENTORY_TRADE,   0,  88, 290, 460, 190,   0,  80, 320, 160); // during barter
-    addRectMap(DISPLAY_INVENTORY_TRADE,   1,   5, 425,  75,  55,  80,   0,  80,  55); // offer
-    addRectMap(DISPLAY_INVENTORY_TRADE,   2, 560, 425,  75,  55, 163,   0,  80,  55); // talk
-    addRectMap(DISPLAY_INVENTORY_TRADE,   3,   5, 293,  83, 137,   0,   0,  73,  80); // during barter
-    addRectMap(DISPLAY_INVENTORY_TRADE,   4, 555, 293,  83, 137, 250,   0,  73,  80); // during barter
-
-    addRectMap(DISPLAY_WORLDMAP,          0,   0,   0, 640, 480,   0,   0, 320, 240);
-    addRectMap(DISPLAY_PIPBOY,            0,   0,   0, 640, 480,   0,   0, 320, 240);
-
-    addRectMap(DISPLAY_CHAR_SELECT_TOP,   0,   0,   0, 400, 240,   0,   0, 400, 240);
-    addRectMap(DISPLAY_CHAR_SELECT,       0, 282, 319,  69,  20, 120, 200,  69,  20); // prev / next
-    addRectMap(DISPLAY_CHAR_SELECT,       0,  67, 316,  44,  27,  70, 142,  44,  27); // take
-    addRectMap(DISPLAY_CHAR_SELECT,       0, 421, 313,  44,  27,  70, 111,  44,  27); // modify
-    addRectMap(DISPLAY_CHAR_SELECT,       0,  66, 418,  44,  27,  70,  80,  44,  27); // create
-    addRectMap(DISPLAY_CHAR_SELECT,       0, 447, 418,  44,  27,  70,  32,  44,  27); // back
-
-    addRectMap(DISPLAY_CHAR_TOP,          0, 335, 257, 300, 190,   0,   0, 400, 240);
-    addRectMap(DISPLAY_CHAR,              0,  10,  30, 320, 210,   0,   0, 320, 210); // left
-    addRectMap(DISPLAY_CHAR,              1, 340,   0, 320, 240,   0,   0, 320, 240); // right
-    addRectMap(DISPLAY_CHAR,              2,  10,   0, 320,  30,   0, 210, 320,  30); // name / age / sex
-    addRectMap(DISPLAY_CHAR,              3, 336, 450, 300,  25,   0,   0, 320,  25); // options / done / cancel
-
-    addRectMap(DISPLAY_CHAR_EDIT_AGE,     0, 155,   0, 140,  70, 145, 170, 140,  70);
-    addRectMap(DISPLAY_CHAR_EDIT_SEX,     0, 195,   0, 140,  70, 180, 170, 140,  70);
-
-    addRectMap(DISPLAY_CHAR_PERK_TOP,     0, 304, 110, 290, 180,   0,   0, 400, 240);
-    addRectMap(DISPLAY_CHAR_PERK,         0,  44, 105, 247, 199,   0,   0, 320, 240);
-
-    addRectMap(DISPLAY_LOADSAVE_TOP,      0, 330,  30, 295, 190,  15,   0, 370, 238); // image
-    addRectMap(DISPLAY_LOADSAVE_TOP,      1, 337, 226, 280,  95, 155,   0, 230,  78); // desc
-
-    addRectMap(DISPLAY_LOADSAVE_SLOT,     0,  50,  80, 220, 170,  32,  32, 270, 175); // slots
-
-    addRectMap(DISPLAY_LOADSAVE,          0,  35,  58,  10,  27,   3, 131,  25,  70); // arrows
-    addRectMap(DISPLAY_LOADSAVE,          1, 380, 344,  97,  26,  60,   0,  97,  26); // done
-    addRectMap(DISPLAY_LOADSAVE,          2, 485, 344,  97,  26, 180,   0,  97,  26); // cancel
-
-    addRectMap(DISPLAY_LOADSAVE_BACK,     0,  20,  20, 290, 200,   0,  40, 320, 200); // frame top
-    addRectMap(DISPLAY_LOADSAVE_BACK,     1,  20, 440, 290,  20,   0,   0, 320,  40); // frame bottom
-
-    addRectMap(DISPLAY_OPTIONS,           0,   0,   0, 640, 480,   0,   0, 320, 240); // preferences TODO
-
-    addRectMap(DISPLAY_ENDGAME,           0,   0,   0, 640, 480,   0,   0, 320, 240); // TODO
-    addRectMap(DISPLAY_DYNAMIC,           0,   0,   0,   0,   0,   0,   0,   0,   0); // TODO
-    addRectMap(DISPLAY_DEAD,              0,   0,   0, 640, 480,   0,   0, 320, 240); // TODO
+    // Two rows of 21 need 42 lines and 40 are free, so the second row
+    // covers the top 2 lines of the bar while 3 or 4 indicators are showing.
+    addRectMap(DISPLAY_GUI_INDICATOR,     0,   0, 359, 130,  21,   0, 219, 130,  21); // stat indicator
+    addRectMap(DISPLAY_GUI_INDICATOR,     1, 130, 359, 130,  21, 190, 219, 130,  21); // stat indicator
+    addRectMap(DISPLAY_GUI_INDICATOR,     2, 260, 359, 130,  21,   0, 198, 130,  21); // stat indicator
+    addRectMap(DISPLAY_GUI_INDICATOR,     3, 390, 359, 130,  21, 190, 198, 130,  21); // stat indicator
 }
 
 } //namespace fallout

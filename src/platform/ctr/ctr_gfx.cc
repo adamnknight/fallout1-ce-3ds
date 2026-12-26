@@ -10,6 +10,7 @@
 
 #include "plib/gnw/gnw.h"
 #include "plib/gnw/memory.h"
+#include "plib/gnw/mouse.h"
 
 namespace fallout {
 
@@ -34,9 +35,6 @@ static const uint32_t renderTextureByteCount = renderTextureStride * renderTextu
 
 static C3D_Tex render_tex;
 static C3D_Tex static_tex;
-static int activeTexFilter;
-
-static bool isN3DS;
 static bool targetTop;
 
 static C2D_TextBuf overlayTextBuf;
@@ -47,7 +45,6 @@ void drawBottomRenderTarget(uint32_t clearColor);
 void finishRender();
 
 void drawRects();
-void drawFrameRect();
 
 static bool loadTextureFromMem(C3D_Tex* tex, C3D_TexCube* cube, const void* data, size_t size)
 {
@@ -145,21 +142,6 @@ void show_overlay(void)
 }
 #endif
 
-inline void setTextureFilter(int linear)
-{
-    int newTexFilter;
-
-    if (linear != -1)
-        newTexFilter = linear;
-    else
-        newTexFilter = isN3DS ? GPU_LINEAR : GPU_NEAREST;
-
-    if (newTexFilter != activeTexFilter) {
-        C3D_TexSetFilter(&render_tex, GPU_LINEAR, (GPU_TEXTURE_FILTER_PARAM) newTexFilter);
-        activeTexFilter = newTexFilter;
-    }
-}
-
 inline void _drawRect(const float texW , const float texH, const float subTexX, const float subTexY, const float subTexW, const float subTexH,
         const float posX, const float posY, const float width, const float height)
 {
@@ -187,15 +169,6 @@ inline void _drawRect(const float texW , const float texH, const float subTexX, 
     C3D_ImmDrawEnd();
 }
 
-inline void drawRect_tex(const float subTexX, const float subTexY, const float subTexW, const float subTexH,
-        const float posX, const float posY, const float width, const float height)
-{
-    const float texW = 512;
-    const float texH = 512;
-
-    _drawRect(texW, texH, subTexX, subTexY, subTexW, subTexH, posX, posY, width, height);
-}
-
 inline void drawRect(const float subTexX, const float subTexY, const float subTexW, const float subTexH,
         const float posX, const float posY, const float width, const float height)
 {
@@ -213,258 +186,64 @@ inline void drawRect(const float subTexX, const float subTexY, const float subTe
     _drawRect(texW, texH, subTexX, subTexY, subTexW, subTexH, newPosX, posY, newWidth, height);
 }
 
+static void drawMapRect(const rectMap_t *rect, float shift_x)
+{
+    drawRect(rect->src_x, rect->src_y, rect->src_w, rect->src_h,
+            shift_x + rect->dst_x, rect->dst_y, rect->dst_w, rect->dst_h);
+}
+
+static void drawBar(float shift_x)
+{
+    for (int i = 0; i < numRectsInMap[DISPLAY_GUI]; i++)
+        drawMapRect(rectMaps[DISPLAY_GUI][i], shift_x);
+
+    for (int i = 0; i < getIndicatorSlotNum(); i++)
+        drawMapRect(rectMaps[DISPLAY_GUI_INDICATOR][i], shift_x);
+}
+
+static void updateView()
+{
+    if (ctr_rectMap.active == DISPLAY_MOVIE) {
+        circlePosition circle;
+        hidCircleRead(&circle);
+        ctr_view_movie(abs(circle.dx) < 30 ? 0 : circle.dx / 30);
+    } else if (ctr_rectMap.active == DISPLAY_SPLASH) {
+        ctr_view_follow(ctr_view.bot_x);
+    } else {
+        int x, y;
+        mouse_get_position(&x, &y);
+        ctr_view_follow(x);
+    }
+}
+
 void drawRects()
 {
+    bool gameplay = ctr_rectMap.active == DISPLAY_FIELD || ctr_rectMap.active == DISPLAY_GUI;
+    if (!gameplay)
+        updateView();
+
     beginRender(false);
     drawTopRenderTarget(0x000000);
 
-    switch (ctr_rectMap.active)
-    {
-        case DISPLAY_SPLASH:
-            break;
-
-        case DISPLAY_MOVIE:
-            drawRect(rectMaps[ctr_rectMap.active][0]->src_x, rectMaps[ctr_rectMap.active][0]->src_y,
-                    rectMaps[ctr_rectMap.active][0]->src_w, rectMaps[ctr_rectMap.active][0]->src_h,
-                    rectMaps[ctr_rectMap.active][0]->dst_x, rectMaps[ctr_rectMap.active][0]->dst_y,
-                    rectMaps[ctr_rectMap.active][0]->dst_w, rectMaps[ctr_rectMap.active][0]->dst_h
-            );
-            break;
-
-        case DISPLAY_DIALOG:
-        case DISPLAY_INVENTORY_TRADE:
-            for (int i = 0; i < numRectsInMap[DISPLAY_DIALOG_TOP]; i++) {
-                drawRect(rectMaps[DISPLAY_DIALOG_TOP][i]->src_x, rectMaps[DISPLAY_DIALOG_TOP][i]->src_y,
-                        rectMaps[DISPLAY_DIALOG_TOP][i]->src_w, rectMaps[DISPLAY_DIALOG_TOP][i]->src_h,
-                        rectMaps[DISPLAY_DIALOG_TOP][i]->dst_x, rectMaps[DISPLAY_DIALOG_TOP][i]->dst_y,
-                        rectMaps[DISPLAY_DIALOG_TOP][i]->dst_w, rectMaps[DISPLAY_DIALOG_TOP][i]->dst_h
-                );
-            }
-            break;
-
-        case DISPLAY_LOADSAVE:
-            for (int i = 0; i < numRectsInMap[DISPLAY_LOADSAVE_TOP]; i++) {
-                drawRect(rectMaps[DISPLAY_LOADSAVE_TOP][i]->src_x, rectMaps[DISPLAY_LOADSAVE_TOP][i]->src_y,
-                        rectMaps[DISPLAY_LOADSAVE_TOP][i]->src_w, rectMaps[DISPLAY_LOADSAVE_TOP][i]->src_h,
-                        rectMaps[DISPLAY_LOADSAVE_TOP][i]->dst_x, rectMaps[DISPLAY_LOADSAVE_TOP][i]->dst_y,
-                        rectMaps[DISPLAY_LOADSAVE_TOP][i]->dst_w, rectMaps[DISPLAY_LOADSAVE_TOP][i]->dst_h
-                );
-            }
-            break;
-
-        case DISPLAY_FIELD:
-            for (int i = 0; i < numRectsInMap[DISPLAY_GUI]; i++) {
-                drawRect(rectMaps[DISPLAY_GUI][i]->src_x, rectMaps[DISPLAY_GUI][i]->src_y,
-                        rectMaps[DISPLAY_GUI][i]->src_w, rectMaps[DISPLAY_GUI][i]->src_h,
-                        40+rectMaps[DISPLAY_GUI][i]->dst_x, rectMaps[DISPLAY_GUI][i]->dst_y,
-                        rectMaps[DISPLAY_GUI][i]->dst_w, rectMaps[DISPLAY_GUI][i]->dst_h
-                );
-            }
-            for (int i = 0; i < getIndicatorSlotNum(); i++) {
-                drawRect(rectMaps[DISPLAY_GUI_INDICATOR][i]->src_x, rectMaps[DISPLAY_GUI_INDICATOR][i]->src_y,
-                        rectMaps[DISPLAY_GUI_INDICATOR][i]->src_w, rectMaps[DISPLAY_GUI_INDICATOR][i]->src_h,
-                        40+rectMaps[DISPLAY_GUI_INDICATOR][i]->dst_x, rectMaps[DISPLAY_GUI_INDICATOR][i]->dst_y,
-                        rectMaps[DISPLAY_GUI_INDICATOR][i]->dst_w, rectMaps[DISPLAY_GUI_INDICATOR][i]->dst_h
-                );
-            }
-            break;
-
-        case DISPLAY_GUI:
-            drawRect(rectMaps[DISPLAY_FIELD][0]->src_x, rectMaps[DISPLAY_FIELD][0]->src_y,
-                    rectMaps[DISPLAY_FIELD][0]->src_w, rectMaps[DISPLAY_FIELD][0]->src_h,
-                    rectMaps[DISPLAY_FIELD][0]->dst_x, rectMaps[DISPLAY_FIELD][0]->dst_y,
-                    rectMaps[DISPLAY_FIELD][0]->dst_w, rectMaps[DISPLAY_FIELD][0]->dst_h);
-            break;
-
-        case DISPLAY_CHAR_PERK:
-            drawRect(rectMaps[DISPLAY_CHAR_PERK_TOP][0]->src_x, rectMaps[DISPLAY_CHAR_PERK_TOP][0]->src_y,
-                    rectMaps[DISPLAY_CHAR_PERK_TOP][0]->src_w, rectMaps[DISPLAY_CHAR_PERK_TOP][0]->src_h,
-                    rectMaps[DISPLAY_CHAR_PERK_TOP][0]->dst_x, rectMaps[DISPLAY_CHAR_PERK_TOP][0]->dst_y,
-                    rectMaps[DISPLAY_CHAR_PERK_TOP][0]->dst_w, rectMaps[DISPLAY_CHAR_PERK_TOP][0]->dst_h
-            );
-            break;
-
-        case DISPLAY_CHAR:
-            for (int i = 0; i < numRectsInMap[DISPLAY_CHAR_TOP]; i++) {
-                drawRect(rectMaps[DISPLAY_CHAR_TOP][i]->src_x, rectMaps[DISPLAY_CHAR_TOP][i]->src_y,
-                        rectMaps[DISPLAY_CHAR_TOP][i]->src_w, rectMaps[DISPLAY_CHAR_TOP][i]->src_h,
-                        rectMaps[DISPLAY_CHAR_TOP][i]->dst_x, rectMaps[DISPLAY_CHAR_TOP][i]->dst_y,
-                        rectMaps[DISPLAY_CHAR_TOP][i]->dst_w, rectMaps[DISPLAY_CHAR_TOP][i]->dst_h
-                );
-            }
-            break;
-
-        case DISPLAY_CHAR_SELECT:
-            drawRect(rectMaps[DISPLAY_CHAR_SELECT_TOP][0]->src_x, rectMaps[DISPLAY_CHAR_SELECT_TOP][0]->src_y,
-                    rectMaps[DISPLAY_CHAR_SELECT_TOP][0]->src_w, rectMaps[DISPLAY_CHAR_SELECT_TOP][0]->src_h,
-                    rectMaps[DISPLAY_CHAR_SELECT_TOP][0]->dst_x, rectMaps[DISPLAY_CHAR_SELECT_TOP][0]->dst_y,
-                    rectMaps[DISPLAY_CHAR_SELECT_TOP][0]->dst_w, rectMaps[DISPLAY_CHAR_SELECT_TOP][0]->dst_h
-            );
-            break;
-
-        case DISPLAY_OPTIONS:
-        case DISPLAY_WORLDMAP:
-        case DISPLAY_PIPBOY:
-        case DISPLAY_FULL:
-            drawRect(offsetX, (240 - offsetY), 400, 240, 0,   0, 400, 240);
-            break;
-
-        default:
-            drawRect(rectMaps[DISPLAY_FULL][0]->src_x, rectMaps[DISPLAY_FULL][0]->src_y,
-                    rectMaps[DISPLAY_FULL][0]->src_w, rectMaps[DISPLAY_FULL][0]->src_h,
-                    40+rectMaps[DISPLAY_FULL][0]->dst_x, rectMaps[DISPLAY_FULL][0]->dst_y,
-                    rectMaps[DISPLAY_FULL][0]->dst_w, rectMaps[DISPLAY_FULL][0]->dst_h
-            );
-            break;
-    }
+    if (ctr_rectMap.active == DISPLAY_GUI)
+        drawMapRect(rectMaps[DISPLAY_FIELD][0], 0);
+    else if (ctr_rectMap.active == DISPLAY_FIELD)
+        drawBar(40);
+    else
+        drawRect(ctr_view.top_x, ctr_view.top_y, 400, 240, 0, 0, 400, 240);
 
     drawBottomRenderTarget(0x000000);
 
-    switch (ctr_rectMap.active)
-    {
-		case DISPLAY_DIALOG:
-        case DISPLAY_SKILLDEX:
-        case DISPLAY_INVENTORY_TRADE:
-        case DISPLAY_WORLDMAP:
-            drawFrameRect();
-            break;
-        case DISPLAY_CHAR_SELECT:
-            C3D_TexBind(0, &static_tex);
-            drawRect_tex(0, 240, 320, 240, 0, 0, 320, 240);
-            C3D_TexBind(0, &render_tex);
-            break;
-        default:
-            break;
-    }
-
-    switch (ctr_rectMap.active)
-    {
-        case DISPLAY_MOVIE:
-            setTextureFilter(1);
-            drawRect(rectMaps[DISPLAY_MOVIE_SUB][0]->src_x, rectMaps[DISPLAY_MOVIE_SUB][0]->src_y,
-                    rectMaps[DISPLAY_MOVIE_SUB][0]->src_w, rectMaps[DISPLAY_MOVIE_SUB][0]->src_h,
-                    rectMaps[DISPLAY_MOVIE_SUB][0]->dst_x, rectMaps[DISPLAY_MOVIE_SUB][0]->dst_y,
-                    rectMaps[DISPLAY_MOVIE_SUB][0]->dst_w, rectMaps[DISPLAY_MOVIE_SUB][0]->dst_h);
-            setTextureFilter(-1);
-            break;
-
-        case DISPLAY_SPLASH:
-            setTextureFilter(1);
-            drawRect(rectMaps[DISPLAY_FULL][0]->src_x, rectMaps[DISPLAY_FULL][0]->src_y,
-                    rectMaps[DISPLAY_FULL][0]->src_w, rectMaps[DISPLAY_FULL][0]->src_h,
-                    rectMaps[DISPLAY_FULL][0]->dst_x, rectMaps[DISPLAY_FULL][0]->dst_y,
-                    rectMaps[DISPLAY_FULL][0]->dst_w, rectMaps[DISPLAY_FULL][0]->dst_h
-            );
-            setTextureFilter(-1);
-            break;
-
-        case DISPLAY_DIALOG:
-            for (int i = 0; i < numRectsInMap[ctr_rectMap.active]; i++) {
-                drawRect(rectMaps[ctr_rectMap.active][i]->src_x, rectMaps[ctr_rectMap.active][i]->src_y,
-                        rectMaps[ctr_rectMap.active][i]->src_w, rectMaps[ctr_rectMap.active][i]->src_h,
-                        rectMaps[ctr_rectMap.active][i]->dst_x, rectMaps[ctr_rectMap.active][i]->dst_y,
-                        rectMaps[ctr_rectMap.active][i]->dst_w, rectMaps[ctr_rectMap.active][i]->dst_h
-                );
-            }
-            break;
-
-        case DISPLAY_LOADSAVE:
-
-            for (int i = 0; i < numRectsInMap[DISPLAY_LOADSAVE_BACK]; i++) {
-                drawRect(rectMaps[DISPLAY_LOADSAVE_BACK][i]->src_x, rectMaps[DISPLAY_LOADSAVE_BACK][i]->src_y,
-                        rectMaps[DISPLAY_LOADSAVE_BACK][i]->src_w, rectMaps[DISPLAY_LOADSAVE_BACK][i]->src_h,
-                        rectMaps[DISPLAY_LOADSAVE_BACK][i]->dst_x, rectMaps[DISPLAY_LOADSAVE_BACK][i]->dst_y,
-                        rectMaps[DISPLAY_LOADSAVE_BACK][i]->dst_w, rectMaps[DISPLAY_LOADSAVE_BACK][i]->dst_h
-                );
-            }
-
-            drawRect(rectMaps[DISPLAY_LOADSAVE_SLOT][0]->src_x,
-			        rectMaps[DISPLAY_LOADSAVE_SLOT][0]->src_y + getSaveSlotOffset(),
-                    rectMaps[DISPLAY_LOADSAVE_SLOT][0]->src_w, rectMaps[DISPLAY_LOADSAVE_SLOT][0]->src_h,
-                    rectMaps[DISPLAY_LOADSAVE_SLOT][0]->dst_x, rectMaps[DISPLAY_LOADSAVE_SLOT][0]->dst_y,
-                    rectMaps[DISPLAY_LOADSAVE_SLOT][0]->dst_w, rectMaps[DISPLAY_LOADSAVE_SLOT][0]->dst_h
-            );
-            for (int i = 0; i < numRectsInMap[ctr_rectMap.active]; i++) {
-                drawRect(rectMaps[ctr_rectMap.active][i]->src_x, rectMaps[ctr_rectMap.active][i]->src_y,
-                        rectMaps[ctr_rectMap.active][i]->src_w, rectMaps[ctr_rectMap.active][i]->src_h,
-                        rectMaps[ctr_rectMap.active][i]->dst_x, rectMaps[ctr_rectMap.active][i]->dst_y,
-                        rectMaps[ctr_rectMap.active][i]->dst_w, rectMaps[ctr_rectMap.active][i]->dst_h
-                );
-            }
-            break;
-
-        case DISPLAY_CHAR:
-
-            if (offsetY_char <= 240) {
-                drawRect(rectMaps[DISPLAY_CHAR][0]->src_x, rectMaps[DISPLAY_CHAR][0]->src_y+offsetY_char,
-                        rectMaps[DISPLAY_CHAR][0]->src_w, rectMaps[DISPLAY_CHAR][0]->src_h,
-                        rectMaps[DISPLAY_CHAR][0]->dst_x, rectMaps[DISPLAY_CHAR][0]->dst_y,
-                        rectMaps[DISPLAY_CHAR][0]->dst_w, rectMaps[DISPLAY_CHAR][0]->dst_h
-                );
-            } else if ((offsetY_char > 240) && (offsetY_char <= 480)) {
-                drawRect(rectMaps[DISPLAY_CHAR][0]->src_x, rectMaps[DISPLAY_CHAR][0]->src_y+240,
-                        rectMaps[DISPLAY_CHAR][0]->src_w, rectMaps[DISPLAY_CHAR][0]->src_h,
-                        rectMaps[DISPLAY_CHAR][0]->dst_x, rectMaps[DISPLAY_CHAR][0]->dst_y-(240-offsetY_char),
-                        rectMaps[DISPLAY_CHAR][0]->dst_w, rectMaps[DISPLAY_CHAR][0]->dst_h
-                );
-                drawRect(rectMaps[DISPLAY_CHAR][1]->src_x, rectMaps[DISPLAY_CHAR][1]->src_y,
-                        rectMaps[DISPLAY_CHAR][1]->src_w, rectMaps[DISPLAY_CHAR][1]->src_h,
-                        rectMaps[DISPLAY_CHAR][1]->dst_x+10, rectMaps[DISPLAY_CHAR][0]->dst_y-(480-offsetY_char),
-                        rectMaps[DISPLAY_CHAR][1]->dst_w, rectMaps[DISPLAY_CHAR][1]->dst_h
-                );
-            } else if (offsetY_char > 480) {
-                drawRect(rectMaps[DISPLAY_CHAR][1]->src_x, rectMaps[DISPLAY_CHAR][1]->src_y+(offsetY_char-480),
-                        rectMaps[DISPLAY_CHAR][1]->src_w, rectMaps[DISPLAY_CHAR][1]->src_h,
-                        rectMaps[DISPLAY_CHAR][1]->dst_x+10, rectMaps[DISPLAY_CHAR][1]->dst_y,
-                        rectMaps[DISPLAY_CHAR][1]->dst_w, rectMaps[DISPLAY_CHAR][1]->dst_h
-                );
-            }
-            for (int i = 2; i < 4; i++) {
-                drawRect(rectMaps[ctr_rectMap.active][i]->src_x, rectMaps[ctr_rectMap.active][i]->src_y,
-                        rectMaps[ctr_rectMap.active][i]->src_w, rectMaps[ctr_rectMap.active][i]->src_h,
-                        rectMaps[ctr_rectMap.active][i]->dst_x, rectMaps[ctr_rectMap.active][i]->dst_y,
-                        rectMaps[ctr_rectMap.active][i]->dst_w, rectMaps[ctr_rectMap.active][i]->dst_h
-                );
-
-            }
-            if (isAgeWindow){
-                drawRect(rectMaps[DISPLAY_CHAR_EDIT_AGE][0]->src_x, rectMaps[DISPLAY_CHAR_EDIT_AGE][0]->src_y,
-                        rectMaps[DISPLAY_CHAR_EDIT_AGE][0]->src_w, rectMaps[DISPLAY_CHAR_EDIT_AGE][0]->src_h,
-                        rectMaps[DISPLAY_CHAR_EDIT_AGE][0]->dst_x, rectMaps[DISPLAY_CHAR_EDIT_AGE][0]->dst_y,
-                        rectMaps[DISPLAY_CHAR_EDIT_AGE][0]->dst_w, rectMaps[DISPLAY_CHAR_EDIT_AGE][0]->dst_h
-                );
-            }
-            if (isSexWindow){
-                drawRect(rectMaps[DISPLAY_CHAR_EDIT_SEX][0]->src_x, rectMaps[DISPLAY_CHAR_EDIT_SEX][0]->src_y,
-                        rectMaps[DISPLAY_CHAR_EDIT_SEX][0]->src_w, rectMaps[DISPLAY_CHAR_EDIT_SEX][0]->src_h,
-                        rectMaps[DISPLAY_CHAR_EDIT_SEX][0]->dst_x, rectMaps[DISPLAY_CHAR_EDIT_SEX][0]->dst_y,
-                        rectMaps[DISPLAY_CHAR_EDIT_SEX][0]->dst_w, rectMaps[DISPLAY_CHAR_EDIT_SEX][0]->dst_h
-                );
-            }
-            break;
-
-        case DISPLAY_GUI:
-            for (int i = 0; i < getIndicatorSlotNum(); i++) {
-                drawRect(rectMaps[DISPLAY_GUI_INDICATOR][i]->src_x, rectMaps[DISPLAY_GUI_INDICATOR][i]->src_y,
-                        rectMaps[DISPLAY_GUI_INDICATOR][i]->src_w, rectMaps[DISPLAY_GUI_INDICATOR][i]->src_h,
-                        rectMaps[DISPLAY_GUI_INDICATOR][i]->dst_x, rectMaps[DISPLAY_GUI_INDICATOR][i]->dst_y,
-                        rectMaps[DISPLAY_GUI_INDICATOR][i]->dst_w, rectMaps[DISPLAY_GUI_INDICATOR][i]->dst_h
-                );
-            }
-
-        case DISPLAY_FULL:
-            if (ctr_input.mode == DISPLAY_MODE_FULL_TOP)
-                break;
-
-        default:
-            for (int i = 0; i < numRectsInMap[ctr_rectMap.active]; i++) {
-                drawRect(rectMaps[ctr_rectMap.active][i]->src_x, rectMaps[ctr_rectMap.active][i]->src_y,
-                        rectMaps[ctr_rectMap.active][i]->src_w, rectMaps[ctr_rectMap.active][i]->src_h,
-                        rectMaps[ctr_rectMap.active][i]->dst_x, rectMaps[ctr_rectMap.active][i]->dst_y,
-                        rectMaps[ctr_rectMap.active][i]->dst_w, rectMaps[ctr_rectMap.active][i]->dst_h
-                );
-            }
-            break;
+    if (ctr_rectMap.active == DISPLAY_GUI) {
+        drawBar(0);
+    } else if (ctr_rectMap.active == DISPLAY_FIELD) {
+        drawMapRect(rectMaps[DISPLAY_FIELD][0], 0);
+    } else {
+        // Movies end at line 480, which leaves 160 lines for the bottom screen.
+        int height = 480 - ctr_view.bot_y;
+        if (height > 240)
+            height = 240;
+        drawRect(ctr_view.bot_x, ctr_view.bot_y, 320, height, 0, 240 - height, 320, height);
     }
 
 #ifdef _DEBUG_OVERLAY
@@ -472,13 +251,6 @@ void drawRects()
 #endif
 
     finishRender();
-}
-
-void drawFrameRect()
-{
-    C3D_TexBind(0, &static_tex);
-    drawRect_tex(0, 0, 320, 240, 0, 0, 320, 240);
-    C3D_TexBind(0, &render_tex);
 }
 
 void ctr_gfx_draw(SDL_Surface* gSdlSurface)
@@ -583,7 +355,9 @@ void initTransferTexture()
 
     C3D_TexInitVRAM(&render_tex, renderTextureWidth, renderTextureHeight, GPU_RGB8);
 
-    setTextureFilter(-1);
+    // Nearest sampling both ways: blending would alter pixels, notably when
+    // wide mode draws each one into two columns.
+    C3D_TexSetFilter(&render_tex, GPU_NEAREST, GPU_NEAREST);
 }
 
 void ctr_gfx_reinit()
@@ -614,7 +388,6 @@ void ctr_gfx_init()
     u8 is2DS;
     cfguInit();
     CFGU_GetModelNintendo2DS(&is2DS);
-    APT_CheckNew3DS(&isN3DS);
 
     gfxInitDefault();
 
@@ -655,7 +428,7 @@ void ctr_gfx_init()
 		GNWSystemError("loadTextureFromFile failed\n");
 		exit(EXIT_FAILURE);
 	}
-	C3D_TexSetFilter(&static_tex, GPU_LINEAR, GPU_NEAREST);
+	C3D_TexSetFilter(&static_tex, GPU_NEAREST, GPU_NEAREST);
 
     C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
     C2D_Prepare();

@@ -482,8 +482,6 @@ static int elevator_start(int elevator)
         return -1;
     }
 #ifdef __3DS__
-    setRectMapPos(DISPLAY_DYNAMIC, elevatorWindowX, elevatorWindowY,
-            GInfo[ELEVATOR_FRM_BACKGROUND].width, GInfo[ELEVATOR_FRM_BACKGROUND].height, false);
 
     setPreviousRectMap(0);
     setActiveRectMap(DISPLAY_DYNAMIC);

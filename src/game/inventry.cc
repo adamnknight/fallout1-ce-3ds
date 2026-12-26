@@ -5264,8 +5264,6 @@ static int setup_move_timer_win(int inventoryWindowType, Object* item)
     unsigned char* windowBuffer = win_get_buf(mt_wid);
 
 #ifdef __3DS__
-    setRectMapPos(DISPLAY_DYNAMIC, quantityWindowX, quantityWindowY,
-            windowDescription->width, windowDescription->height, false);
 
     setPreviousRectMap(2);
     setActiveRectMap(DISPLAY_DYNAMIC);
