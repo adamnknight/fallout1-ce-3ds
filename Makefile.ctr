@@ -42,7 +42,7 @@ GRAPHICS    := os/ctr/gfx
 ROMFS       := romfs
 GFXBUILD    := $(ROMFS)/gfx
 
-APP_TITLE           := Fallout 3D test
+APP_TITLE           := Fallout touch 1
 APP_DESCRIPTION     := Fallout-ce port for 3DS
 APP_AUTHOR          := MrHuu
 
