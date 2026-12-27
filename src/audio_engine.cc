@@ -9,16 +9,15 @@
 #ifdef __3DS__
 #include "3ds.h"
 
-struct LightLockGuard {
-    LightLock* lock;
+struct RecursiveLockGuard {
+    RecursiveLock* lock;
 
-    LightLockGuard(LightLock* _lock) : lock(_lock) {
-        LightLock_Init(lock);
-        LightLock_Lock(lock);
+    RecursiveLockGuard(RecursiveLock* _lock) : lock(_lock) {
+        RecursiveLock_Lock(lock);
     }
 
-    ~LightLockGuard() {
-        LightLock_Unlock(lock);
+    ~RecursiveLockGuard() {
+        RecursiveLock_Unlock(lock);
     }
 };
 #endif
@@ -40,7 +39,7 @@ struct AudioEngineSoundBuffer {
     unsigned int pos;
     SDL_AudioStream* stream;
 #ifdef __3DS__
-    LightLock mutex;
+    RecursiveLock mutex;
 #else
     std::recursive_mutex mutex;
 #endif
@@ -76,7 +75,7 @@ static void audioEngineMixin(void* userData, Uint8* stream, int length)
     for (int index = 0; index < AUDIO_ENGINE_SOUND_BUFFERS; index++) {
         AudioEngineSoundBuffer* soundBuffer = &(gAudioEngineSoundBuffers[index]);
 #ifdef __3DS__
-        LightLockGuard lockGuard(&soundBuffer->mutex);
+        RecursiveLockGuard lockGuard(&soundBuffer->mutex);
 #else
         std::lock_guard<std::recursive_mutex> lock(soundBuffer->mutex);
 #endif
@@ -126,6 +125,17 @@ bool audioEngineInit()
 #endif
         return false;
     }
+
+#ifdef __3DS__
+    // Initialize the locks once, before the audio thread starts using them.
+    static bool locksInitialized = false;
+    if (!locksInitialized) {
+        for (int index = 0; index < AUDIO_ENGINE_SOUND_BUFFERS; index++) {
+            RecursiveLock_Init(&(gAudioEngineSoundBuffers[index].mutex));
+        }
+        locksInitialized = true;
+    }
+#endif
 
     SDL_AudioSpec desiredSpec;
     desiredSpec.freq = 22050;
@@ -179,7 +189,7 @@ int audioEngineCreateSoundBuffer(unsigned int size, int bitsPerSample, int chann
     for (int index = 0; index < AUDIO_ENGINE_SOUND_BUFFERS; index++) {
         AudioEngineSoundBuffer* soundBuffer = &(gAudioEngineSoundBuffers[index]);
 #ifdef __3DS__
-        LightLockGuard lockGuard(&soundBuffer->mutex);
+        RecursiveLockGuard lockGuard(&soundBuffer->mutex);
 #else
         std::lock_guard<std::recursive_mutex> lock(soundBuffer->mutex);
 #endif
@@ -195,6 +205,14 @@ int audioEngineCreateSoundBuffer(unsigned int size, int bitsPerSample, int chann
             soundBuffer->pos = 0;
             soundBuffer->data = malloc(size);
             soundBuffer->stream = SDL_NewAudioStream(bitsPerSample == 16 ? AUDIO_S16 : AUDIO_S8, channels, rate, gAudioEngineSpec.format, gAudioEngineSpec.channels, gAudioEngineSpec.freq);
+            if (soundBuffer->data == NULL || soundBuffer->stream == NULL) {
+                free(soundBuffer->data);
+                soundBuffer->data = NULL;
+                SDL_FreeAudioStream(soundBuffer->stream);
+                soundBuffer->stream = NULL;
+                soundBuffer->active = false;
+                return -1;
+            }
             return index;
         }
     }
@@ -214,7 +232,7 @@ bool audioEngineSoundBufferRelease(int soundBufferIndex)
 
     AudioEngineSoundBuffer* soundBuffer = &(gAudioEngineSoundBuffers[soundBufferIndex]);
 #ifdef __3DS__
-    LightLockGuard lockGuard(&soundBuffer->mutex);
+    RecursiveLockGuard lockGuard(&soundBuffer->mutex);
 #else
     std::lock_guard<std::recursive_mutex> lock(soundBuffer->mutex);
 #endif
@@ -245,7 +263,7 @@ bool audioEngineSoundBufferSetVolume(int soundBufferIndex, int volume)
 
     AudioEngineSoundBuffer* soundBuffer = &(gAudioEngineSoundBuffers[soundBufferIndex]);
 #ifdef __3DS__
-    LightLockGuard lockGuard(&soundBuffer->mutex);
+    RecursiveLockGuard lockGuard(&soundBuffer->mutex);
 #else
     std::lock_guard<std::recursive_mutex> lock(soundBuffer->mutex);
 #endif
@@ -270,7 +288,7 @@ bool audioEngineSoundBufferGetVolume(int soundBufferIndex, int* volumePtr)
 
     AudioEngineSoundBuffer* soundBuffer = &(gAudioEngineSoundBuffers[soundBufferIndex]);
 #ifdef __3DS__
-    LightLockGuard lockGuard(&soundBuffer->mutex);
+    RecursiveLockGuard lockGuard(&soundBuffer->mutex);
 #else
     std::lock_guard<std::recursive_mutex> lock(soundBuffer->mutex);
 #endif
@@ -295,7 +313,7 @@ bool audioEngineSoundBufferSetPan(int soundBufferIndex, int pan)
 
     AudioEngineSoundBuffer* soundBuffer = &(gAudioEngineSoundBuffers[soundBufferIndex]);
 #ifdef __3DS__
-    LightLockGuard lockGuard(&soundBuffer->mutex);
+    RecursiveLockGuard lockGuard(&soundBuffer->mutex);
 #else
     std::lock_guard<std::recursive_mutex> lock(soundBuffer->mutex);
 #endif
@@ -321,7 +339,7 @@ bool audioEngineSoundBufferPlay(int soundBufferIndex, unsigned int flags)
 
     AudioEngineSoundBuffer* soundBuffer = &(gAudioEngineSoundBuffers[soundBufferIndex]);
 #ifdef __3DS__
-    LightLockGuard lockGuard(&soundBuffer->mutex);
+    RecursiveLockGuard lockGuard(&soundBuffer->mutex);
 #else
     std::lock_guard<std::recursive_mutex> lock(soundBuffer->mutex);
 #endif
@@ -350,7 +368,7 @@ bool audioEngineSoundBufferStop(int soundBufferIndex)
 
     AudioEngineSoundBuffer* soundBuffer = &(gAudioEngineSoundBuffers[soundBufferIndex]);
 #ifdef __3DS__
-    LightLockGuard lockGuard(&soundBuffer->mutex);
+    RecursiveLockGuard lockGuard(&soundBuffer->mutex);
 #else
     std::lock_guard<std::recursive_mutex> lock(soundBuffer->mutex);
 #endif
@@ -375,7 +393,7 @@ bool audioEngineSoundBufferGetCurrentPosition(int soundBufferIndex, unsigned int
 
     AudioEngineSoundBuffer* soundBuffer = &(gAudioEngineSoundBuffers[soundBufferIndex]);
 #ifdef __3DS__
-    LightLockGuard lockGuard(&soundBuffer->mutex);
+    RecursiveLockGuard lockGuard(&soundBuffer->mutex);
 #else
     std::lock_guard<std::recursive_mutex> lock(soundBuffer->mutex);
 #endif
@@ -413,7 +431,7 @@ bool audioEngineSoundBufferSetCurrentPosition(int soundBufferIndex, unsigned int
 
     AudioEngineSoundBuffer* soundBuffer = &(gAudioEngineSoundBuffers[soundBufferIndex]);
 #ifdef __3DS__
-    LightLockGuard lockGuard(&soundBuffer->mutex);
+    RecursiveLockGuard lockGuard(&soundBuffer->mutex);
 #else
     std::lock_guard<std::recursive_mutex> lock(soundBuffer->mutex);
 #endif
@@ -438,7 +456,7 @@ bool audioEngineSoundBufferLock(int soundBufferIndex, unsigned int writePos, uns
 
     AudioEngineSoundBuffer* soundBuffer = &(gAudioEngineSoundBuffers[soundBufferIndex]);
 #ifdef __3DS__
-    LightLockGuard lockGuard(&soundBuffer->mutex);
+    RecursiveLockGuard lockGuard(&soundBuffer->mutex);
 #else
     std::lock_guard<std::recursive_mutex> lock(soundBuffer->mutex);
 #endif
@@ -502,7 +520,7 @@ bool audioEngineSoundBufferUnlock(int soundBufferIndex, void* audioPtr1, unsigne
 
     AudioEngineSoundBuffer* soundBuffer = &(gAudioEngineSoundBuffers[soundBufferIndex]);
 #ifdef __3DS__
-    LightLockGuard lockGuard(&soundBuffer->mutex);
+    RecursiveLockGuard lockGuard(&soundBuffer->mutex);
 #else
     std::lock_guard<std::recursive_mutex> lock(soundBuffer->mutex);
 #endif
@@ -527,7 +545,7 @@ bool audioEngineSoundBufferGetStatus(int soundBufferIndex, unsigned int* statusP
 
     AudioEngineSoundBuffer* soundBuffer = &(gAudioEngineSoundBuffers[soundBufferIndex]);
 #ifdef __3DS__
-    LightLockGuard lockGuard(&soundBuffer->mutex);
+    RecursiveLockGuard lockGuard(&soundBuffer->mutex);
 #else
     std::lock_guard<std::recursive_mutex> lock(soundBuffer->mutex);
 #endif
