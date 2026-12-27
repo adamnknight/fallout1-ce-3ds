@@ -302,6 +302,24 @@ static void scroll(int x, const target_t *from, u32 key)
     GNW_add_input_buffer(code);
 }
 
+static const target_t *find_nearest(int x, int y)
+{
+    const target_t *best = NULL;
+    int best_distance = 0;
+
+    for (int i = 0; i < num_targets; i++) {
+        int dx = targets[i].x - x;
+        int dy = targets[i].y - y;
+        int distance = dx * dx + dy * dy;
+        if (best == NULL || distance < best_distance) {
+            best = &(targets[i]);
+            best_distance = distance;
+        }
+    }
+
+    return best;
+}
+
 static void move(u32 key, bool slots_only)
 {
     int x, y;
@@ -311,6 +329,12 @@ static void move(u32 key, bool slots_only)
 
     const target_t *from = target_at(x, y);
     const target_t *next = find_next(x, y, from, key);
+
+    // Not on anything yet, so any direction has to lead somewhere. On the world
+    // map it scrolls instead.
+    if (next == NULL && from == NULL && ctr_rectMap.main != DISPLAY_WORLDMAP)
+        next = find_nearest(x, y);
+
     if (next != NULL) {
         ctr_input_move_mouse(next->x, next->y);
         settle = SETTLE_FRAMES;
