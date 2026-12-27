@@ -49,6 +49,7 @@
 #include "plib/gnw/text.h"
 
 #ifdef __3DS__
+#include "platform/ctr/ctr_menu.h"
 #include "platform/ctr/ctr_rectmap.h"
 #endif
 
@@ -1160,6 +1161,9 @@ int world_map(WorldMapContext ctx)
             }
             time = get_time();
             input = get_input();
+#ifdef __3DS__
+            ctr_menu_set_world(world_xpos - viewport_x + 22, world_ypos - viewport_y + 20, first_visit_flag);
+#endif
             mouseGetPositionInWindow(world_win, &mouse_x, &mouse_y);
 
             mouse_dx = abs(mouse_x - (world_xpos - viewport_x + 22));

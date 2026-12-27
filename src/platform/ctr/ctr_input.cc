@@ -4,6 +4,7 @@
 
 #include "ctr_input.h"
 #include "ctr_gfx.h"
+#include "ctr_menu.h"
 #include "ctr_rectmap.h"
 #include "ctr_sys.h"
 #include "ctr_touchpad.h"
@@ -244,6 +245,13 @@ void input_frame_buttons(int *delta_x, int *delta_y, int *buttons)
         key_combi_flags |= FLAG_SELECT_DLEFT;
     }
 #endif
+    // Carrying an item or choosing from its menu: nothing else applies.
+    if (ctr_drag_active()) {
+        ctr_menu_frame(ctr_input.frame.kHeld, ctr_input.frame.kHeld & ~oldpad, delta_x, buttons);
+        oldpad = ctr_input.frame.kHeld;
+        return;
+    }
+
     if (KEY_RELEASED(KEY_START)) {
         if (key_combi_flags) {
             key_combi_flags = FLAG_NONE;
@@ -269,8 +277,13 @@ void input_frame_buttons(int *delta_x, int *delta_y, int *buttons)
         bool game = ctr_rectmap_is_game();
         bool pointer = (ctr_rectMap.active != DISPLAY_MOVIE) && (ctr_rectMap.active != DISPLAY_SPLASH);
 
+        // The full view can be showing either the game or a menu.
+        bool menu = pointer && (ctr_rectMap.main != DISPLAY_FIELD) && (ctr_rectMap.main != DISPLAY_GUI);
+
         // Left click, held for as long as the button is.
-        if (pointer && KEY_HELD(KEY_A | KEY_R | KEY_ZL)) {
+        if (menu) {
+            ctr_menu_frame(ctr_input.frame.kHeld, ctr_input.frame.kHeld & ~oldpad, delta_x, buttons);
+        } else if (pointer && KEY_HELD(KEY_A | KEY_R | KEY_ZL)) {
             *buttons |= MOUSE_STATE_LEFT_BUTTON_DOWN;
         }
 
@@ -378,14 +391,12 @@ void input_frame_buttons(int *delta_x, int *delta_y, int *buttons)
             }
             rectMaps[DISPLAY_FIELD][0]->src_x = offsetX_field;
             rectMaps[DISPLAY_FIELD][0]->src_y = offsetY_field;
-        } else {
+        } else if (!menu) {
             if (KEY_HELD(KEY_DUP)) {
                 map_scroll(0, -1);
-                *buttons |= KEY_ARROW_UP;
             }
             if (KEY_HELD(KEY_DDOWN)) {
                 map_scroll(0, 1);
-                *buttons |= KEY_ARROW_DOWN;
             }
             if (KEY_HELD(KEY_DLEFT)) {
                 map_scroll(-1, 0);

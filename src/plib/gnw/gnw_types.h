@@ -119,6 +119,14 @@ typedef struct ButtonGroup {
     Button* buttons[BUTTON_GROUP_BUTTON_LIST_CAPACITY];
 } ButtonGroup;
 
+// An enabled button of an open window, in screen coordinates.
+typedef struct WinButton {
+    Rect rect;
+    int downCode;
+    int upCode;
+    bool plain; // has no picture
+} WinButton;
+
 } // namespace fallout
 
 #endif /* FALLOUT_PLIB_GNW_GNW_TYPES_H_ */

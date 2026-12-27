@@ -1175,6 +1175,62 @@ bool win_button_at(int x, int y)
     return false;
 }
 
+// Lists the buttons that can be pressed at the moment, leaving out those that
+// are covered by another window or behind a modal one.
+int win_get_buttons(WinButton* buttons, int max)
+{
+    int count = 0;
+
+    for (int index = num_windows - 1; index > 0; index--) {
+        Window* w = window[index];
+        if ((w->flags & WINDOW_HIDDEN) != 0) {
+            continue;
+        }
+
+        for (Button* button = w->buttonListHead; button != NULL && count < max; button = button->next) {
+            if ((button->flags & BUTTON_FLAG_DISABLED) != 0) {
+                continue;
+            }
+
+            if (button->lefMouseDownEventCode == -1 && button->leftMouseUpEventCode == -1
+                && button->leftMouseDownProc == NULL && button->leftMouseUpProc == NULL) {
+                continue;
+            }
+
+            WinButton* entry = &(buttons[count]);
+            rectCopy(&(entry->rect), &(button->rect));
+            rectOffset(&(entry->rect), w->rect.ulx, w->rect.uly);
+
+            int x = (entry->rect.ulx + entry->rect.lrx) / 2;
+            int y = (entry->rect.uly + entry->rect.lry) / 2;
+            bool covered = false;
+            for (int above = num_windows - 1; above > index; above--) {
+                Window* other = window[above];
+                if ((other->flags & WINDOW_HIDDEN) == 0
+                    && x >= other->rect.ulx && x <= other->rect.lrx
+                    && y >= other->rect.uly && y <= other->rect.lry) {
+                    covered = true;
+                    break;
+                }
+            }
+            if (covered) {
+                continue;
+            }
+
+            entry->downCode = button->lefMouseDownEventCode;
+            entry->upCode = button->leftMouseUpEventCode;
+            entry->plain = button->normalImage == NULL;
+            count++;
+        }
+
+        if ((w->flags & WINDOW_MODAL) != 0) {
+            break;
+        }
+    }
+
+    return count;
+}
+
 // 0x4C39D0
 int win_width(int win)
 {

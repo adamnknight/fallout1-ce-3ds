@@ -33,6 +33,8 @@
 #include "plib/gnw/text.h"
 
 #ifdef __3DS__
+#include "platform/ctr/ctr_input.h"
+#include "platform/ctr/ctr_menu.h"
 #include "platform/ctr/ctr_rectmap.h"
 #endif
 
@@ -1299,6 +1301,17 @@ static void DoThing(int eventCode)
 
         int sfxVolumeExample = 0;
         int speechVolumeExample = 0;
+
+#ifdef __3DS__
+        ctr_drag_begin(CTR_DRAG_SLIDER);
+        if (ctr_drag_by_buttons()) {
+            // Take hold of the knob where it is.
+            Rect windowRect;
+            win_get_rect(prfwin, &windowRect);
+            ctr_input_move_mouse(windowRect.ulx + v31 + 10, windowRect.uly + meta->knobY + 6);
+        }
+#endif
+
         while (true) {
             sharedFpsLimiter.mark();
 
@@ -1309,6 +1322,9 @@ static void DoThing(int eventCode)
             mouseGetPositionInWindow(prfwin, &x, &y);
 
             if (mouse_get_buttons() & 0x10) {
+#ifdef __3DS__
+                ctr_drag_end();
+#endif
                 gsound_play_sfx_file("ib1lu1x1");
                 UpdateThing(preferenceIndex);
                 win_draw(prfwin);
@@ -1332,6 +1348,12 @@ static void DoThing(int eventCode)
             }
 
             double newValue = ((double)v31 - 384.0) / (219.0 / (meta->maxValue - meta->minValue)) + meta->minValue;
+
+#ifdef __3DS__
+            if (ctr_drag_cancelled()) {
+                newValue = value;
+            }
+#endif
 
             int v52 = 0;
 

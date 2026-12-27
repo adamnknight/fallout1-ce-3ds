@@ -46,6 +46,7 @@
 #include "plib/gnw/text.h"
 
 #ifdef __3DS__
+#include "platform/ctr/ctr_menu.h"
 #include "platform/ctr/ctr_rectmap.h"
 #endif
 
@@ -2057,6 +2058,9 @@ void inven_pickup(int keyCode, int first_item_index)
         gsound_play_sfx_file("ipickup1");
     }
 
+#ifdef __3DS__
+    ctr_drag_begin(curr_stack != 0 ? CTR_DRAG_ITEM_NESTED : CTR_DRAG_ITEM);
+#endif
     do {
         sharedFpsLimiter.mark();
 
@@ -2066,6 +2070,9 @@ void inven_pickup(int keyCode, int first_item_index)
         renderPresent();
         sharedFpsLimiter.throttle();
     } while ((mouse_get_buttons() & MOUSE_EVENT_LEFT_BUTTON_REPEAT) != 0);
+#ifdef __3DS__
+    ctr_drag_end();
+#endif
 
     if (itemInventoryFrm != NULL) {
         art_ptr_unlock(itemInventoryFrmHandle);
@@ -3302,6 +3309,10 @@ void inven_action_cursor(int keyCode, int inventoryWindowType)
 
     int itemType = item_get_type(item);
 
+#ifdef __3DS__
+    ctr_drag_begin(CTR_DRAG_LIST);
+#endif
+
     int mouseState;
     do {
         sharedFpsLimiter.mark();
@@ -3320,8 +3331,18 @@ void inven_action_cursor(int keyCode, int inventoryWindowType)
                 inven_obj_examine_func(stack[0], item);
             }
             win_draw(i_wid);
+#ifdef __3DS__
+            ctr_drag_end();
+#endif
             return;
         }
+
+#ifdef __3DS__
+        // Pressing a button opens the menu at once, without holding it.
+        if (ctr_drag_by_buttons()) {
+            break;
+        }
+#endif
 
         renderPresent();
         sharedFpsLimiter.throttle();
@@ -3450,9 +3471,27 @@ void inven_action_cursor(int keyCode, int inventoryWindowType)
             previousMouseY = y;
         }
 
+#ifdef __3DS__
+        int step = ctr_drag_list_step();
+        int newItemIndex = menuItemIndex + step;
+        if (ctr_drag_cancelled()) {
+            // Cancel is always the last item.
+            newItemIndex = actionMenuItemsLength - 1;
+        }
+        if (newItemIndex != menuItemIndex && newItemIndex >= 0 && newItemIndex < actionMenuItemsLength) {
+            menuItemIndex = newItemIndex;
+            gmouse_3d_highlight_menu_frame(menuItemIndex);
+            win_draw_rect(i_wid, &rect);
+        }
+#endif
+
         renderPresent();
         sharedFpsLimiter.throttle();
     }
+
+#ifdef __3DS__
+    ctr_drag_end();
+#endif
 
     win_delete_button(btn);
 
@@ -4171,6 +4210,9 @@ int move_inventory(Object* a1, int a2, Object* a3, bool a4)
         gsound_play_sfx_file("ipickup1");
     }
 
+#ifdef __3DS__
+    ctr_drag_begin(CTR_DRAG_ITEM);
+#endif
     do {
         sharedFpsLimiter.mark();
 
@@ -4179,6 +4221,9 @@ int move_inventory(Object* a1, int a2, Object* a3, bool a4)
         renderPresent();
         sharedFpsLimiter.throttle();
     } while ((mouse_get_buttons() & MOUSE_EVENT_LEFT_BUTTON_REPEAT) != 0);
+#ifdef __3DS__
+    ctr_drag_end();
+#endif
 
     if (inventoryFrm != NULL) {
         art_ptr_unlock(inventoryFrmHandle);
@@ -4344,6 +4389,9 @@ static void barter_move_inventory(Object* a1, int quantity, int a3, int a4, Obje
         gsound_play_sfx_file("ipickup1");
     }
 
+#ifdef __3DS__
+    ctr_drag_begin(CTR_DRAG_ITEM);
+#endif
     do {
         sharedFpsLimiter.mark();
 
@@ -4352,6 +4400,9 @@ static void barter_move_inventory(Object* a1, int quantity, int a3, int a4, Obje
         renderPresent();
         sharedFpsLimiter.throttle();
     } while ((mouse_get_buttons() & MOUSE_EVENT_LEFT_BUTTON_REPEAT) != 0);
+#ifdef __3DS__
+    ctr_drag_end();
+#endif
 
     if (inventoryFrm != NULL) {
         art_ptr_unlock(inventoryFrmHandle);
@@ -4437,6 +4488,9 @@ static void barter_move_from_table_inventory(Object* a1, int quantity, int a3, O
         gsound_play_sfx_file("ipickup1");
     }
 
+#ifdef __3DS__
+    ctr_drag_begin(CTR_DRAG_ITEM);
+#endif
     do {
         sharedFpsLimiter.mark();
 
@@ -4445,6 +4499,9 @@ static void barter_move_from_table_inventory(Object* a1, int quantity, int a3, O
         renderPresent();
         sharedFpsLimiter.throttle();
     } while ((mouse_get_buttons() & MOUSE_EVENT_LEFT_BUTTON_REPEAT) != 0);
+#ifdef __3DS__
+    ctr_drag_end();
+#endif
 
     if (inventoryFrm != NULL) {
         art_ptr_unlock(inventoryFrmHandle);
