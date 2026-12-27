@@ -87,15 +87,17 @@ extern ctr_view_t ctr_view;
 // Pans the view so that the cursor stays visible.
 void ctr_view_follow(int mouse_x);
 
-// Movies fill the top screen with an unscaled 400x240 crop, centred unless the
-// circle pad is held. The strip below the picture, where the subtitles are,
-// goes on the bottom screen.
+// Movies come in several sizes, so the whole frame is shrunk evenly to fit the
+// top screen. The strip below the picture, where the subtitles are, goes on
+// the bottom screen unscaled.
 #define MOVIE_SUBTITLE_X 160
 #define MOVIE_SUBTITLE_Y 400
 #define MOVIE_SUBTITLE_WIDTH 320
 #define MOVIE_SUBTITLE_HEIGHT 80
 
-void ctr_view_movie(int pad_x, int pad_y);
+// Where the current movie frame is on the game screen.
+extern rectMap_t ctr_movie_rect;
+void ctr_view_set_movie(int x, int y, int width, int height);
 
 // Sizes the gameplay view for the screen it is on, without scaling.
 void setRectMapField(bool isTop);

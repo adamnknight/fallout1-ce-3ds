@@ -201,13 +201,19 @@ static void drawBar(float shift_x)
         drawMapRect(rectMaps[DISPLAY_GUI_INDICATOR][i], shift_x);
 }
 
+// The only scaled picture, so the only one that is smoothed.
+static void drawMovie(float shift_x)
+{
+    C3D_TexSetFilter(&render_tex, GPU_LINEAR, GPU_LINEAR);
+    C3D_TexBind(0, &render_tex);
+    drawMapRect(&ctr_movie_rect, shift_x);
+    C3D_TexSetFilter(&render_tex, GPU_NEAREST, GPU_NEAREST);
+    C3D_TexBind(0, &render_tex);
+}
+
 static void updateView()
 {
-    if (ctr_rectMap.active == DISPLAY_MOVIE) {
-        circlePosition circle;
-        hidCircleRead(&circle);
-        ctr_view_movie(circle.dx, circle.dy);
-    } else if (ctr_rectMap.active == DISPLAY_SPLASH) {
+    if (ctr_rectMap.active == DISPLAY_SPLASH) {
         ctr_view_follow(ctr_view.bot_x);
     } else {
         int x, y;
@@ -219,7 +225,7 @@ static void updateView()
 void drawRects()
 {
     bool gameplay = ctr_rectMap.active == DISPLAY_FIELD || ctr_rectMap.active == DISPLAY_GUI;
-    if (!gameplay)
+    if (!gameplay && ctr_rectMap.active != DISPLAY_MOVIE)
         updateView();
 
     beginRender(false);
@@ -229,6 +235,8 @@ void drawRects()
         drawMapRect(rectMaps[DISPLAY_FIELD][0], 0);
     else if (ctr_rectMap.active == DISPLAY_FIELD)
         drawBar(40);
+    else if (ctr_rectMap.active == DISPLAY_MOVIE)
+        drawMovie(0);
     else
         drawRect(ctr_view.top_x, ctr_view.top_y, 400, 240, 0, 0, 400, 240);
 

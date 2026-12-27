@@ -17,12 +17,6 @@ namespace fallout {
 #define BOTTOM_WIDTH 320
 #define SCREEN_HEIGHT 240
 
-#define MOVIE_TOP_X 120
-#define MOVIE_TOP_Y 120
-#define MOVIE_PAN_X 120
-#define MOVIE_PAN_Y 40
-#define PAD_DEADZONE 30
-#define PAD_RANGE 140
 
 rectMap_t ***rectMaps = { NULL };
 int *numRectsInMap = { NULL };
@@ -72,19 +66,28 @@ void ctr_view_follow(int mouse_x)
     ctr_view.bot_y = SCREEN_HEIGHT;
 }
 
-static int pad_to_offset(int pad, int limit)
-{
-    int amount = clamp_int(abs(pad) - PAD_DEADZONE, 0, PAD_RANGE - PAD_DEADZONE);
-    int offset = amount * limit / (PAD_RANGE - PAD_DEADZONE);
-    return pad < 0 ? -offset : offset;
-}
+rectMap_t ctr_movie_rect;
 
-void ctr_view_movie(int pad_x, int pad_y)
+void ctr_view_set_movie(int x, int y, int width, int height)
 {
-    ctr_view.top_x = MOVIE_TOP_X + pad_to_offset(pad_x, MOVIE_PAN_X);
-    ctr_view.top_y = MOVIE_TOP_Y - pad_to_offset(pad_y, MOVIE_PAN_Y);
-}
+    float scale = 1.f;
+    if (width > TOP_WIDTH)
+        scale = (float)TOP_WIDTH / width;
+    if (height * scale > SCREEN_HEIGHT)
+        scale = (float)SCREEN_HEIGHT / height;
 
+    int dst_w = (int)(width * scale + 0.5f);
+    int dst_h = (int)(height * scale + 0.5f);
+
+    ctr_movie_rect.src_x = x;
+    ctr_movie_rect.src_y = y;
+    ctr_movie_rect.src_w = width;
+    ctr_movie_rect.src_h = height;
+    ctr_movie_rect.dst_x = (TOP_WIDTH - dst_w) / 2;
+    ctr_movie_rect.dst_y = (SCREEN_HEIGHT - dst_h) / 2;
+    ctr_movie_rect.dst_w = dst_w;
+    ctr_movie_rect.dst_h = dst_h;
+}
 
 void setSaveSlotOffset(int count)
 {
