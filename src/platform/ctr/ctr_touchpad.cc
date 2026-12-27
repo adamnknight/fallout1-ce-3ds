@@ -128,6 +128,11 @@ void ctr_touchpad_frame(int *delta_x, int *delta_y, int *buttons)
         return;
 
     if (clicking) {
+        // A button only takes a press after the cursor has been over it, so
+        // press a frame after moving there.
+        if (click_time == 0)
+            click_time = now;
+
         if (now - click_time < CLICK_TIME) {
             *buttons |= MOUSE_STATE_LEFT_BUTTON_DOWN;
             return;
@@ -155,8 +160,7 @@ void ctr_touchpad_frame(int *delta_x, int *delta_y, int *buttons)
 
             state = PAD_IDLE;
             clicking = true;
-            click_time = now;
-            *buttons |= MOUSE_STATE_LEFT_BUTTON_DOWN;
+            click_time = 0;
             return;
         }
 
@@ -199,7 +203,6 @@ void ctr_touchpad_frame(int *delta_x, int *delta_y, int *buttons)
             }
             last_x = x;
             last_y = y;
-            *buttons |= MOUSE_STATE_LEFT_BUTTON_DOWN;
         }
         break;
     case PAD_MOVE:
