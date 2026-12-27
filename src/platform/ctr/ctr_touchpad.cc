@@ -18,6 +18,11 @@ namespace fallout {
 #define HOLD_TIME 350
 #define CLICK_TIME 70
 
+// Frames between moving the cursor somewhere and pressing. A button only takes
+// a press once the cursor is known to be over it, and leaving the button and
+// the window it was over before takes a frame each.
+#define SETTLE_FRAMES 3
+
 typedef enum {
     PAD_IDLE = 0,
     PAD_TOUCHED, // down, not yet known if it is a tap, a drag or a hold
@@ -38,6 +43,7 @@ static float rest_x, rest_y;
 // to be seen down and then up again.
 static bool clicking = false;
 static u64 click_time;
+static int settle = 0;
 
 // Where to put the cursor back after pressing something on the bar.
 static bool restore = false;
@@ -85,6 +91,7 @@ static void move_to_target(int x, int y)
     }
 
     ctr_input_move_mouse(x, y);
+    settle = SETTLE_FRAMES;
 }
 
 // Moves the cursor by the stylus movement, further when the stylus is fast.
@@ -128,8 +135,11 @@ void ctr_touchpad_frame(int *delta_x, int *delta_y, int *buttons)
         return;
 
     if (clicking) {
-        // A button only takes a press after the cursor has been over it, so
-        // press a frame after moving there.
+        if (settle > 0) {
+            settle--;
+            return;
+        }
+
         if (click_time == 0)
             click_time = now;
 
@@ -166,6 +176,9 @@ void ctr_touchpad_frame(int *delta_x, int *delta_y, int *buttons)
 
         if (state == PAD_PRESS) {
             state = PAD_IDLE;
+            // Lifted before it was pressed at all.
+            clicking = settle > 0;
+            click_time = 0;
             return;
         }
 
@@ -182,6 +195,7 @@ void ctr_touchpad_frame(int *delta_x, int *delta_y, int *buttons)
 
     switch (state) {
     case PAD_IDLE:
+        settle = 0;
         state = PAD_TOUCHED;
         touch_time = now;
         start_x = last_x = x;
@@ -220,7 +234,10 @@ void ctr_touchpad_frame(int *delta_x, int *delta_y, int *buttons)
         }
         last_x = x;
         last_y = y;
-        *buttons |= MOUSE_STATE_LEFT_BUTTON_DOWN;
+        if (settle > 0)
+            settle--;
+        else
+            *buttons |= MOUSE_STATE_LEFT_BUTTON_DOWN;
         break;
     case PAD_WAIT:
         break;
