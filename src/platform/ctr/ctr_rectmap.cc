@@ -16,6 +16,7 @@ namespace fallout {
 #define TOP_WIDTH 400
 #define BOTTOM_WIDTH 320
 #define SCREEN_HEIGHT 240
+#define MAIN_PANEL_Y 20
 
 
 rectMap_t ***rectMaps = { NULL };
@@ -56,6 +57,12 @@ static void view_set_x(int bot_x)
 
 void ctr_view_follow(int mouse_x)
 {
+    // The main menu's button panel fits on the bottom screen whole.
+    if (ctr_rectMap.active == DISPLAY_MAIN) {
+        ctr_view = { 0, 0, GAME_WIDTH - BOTTOM_WIDTH, MAIN_PANEL_Y };
+        return;
+    }
+
     int bot_x = ctr_view.bot_x;
 
     if (mouse_x < bot_x)
@@ -64,6 +71,11 @@ void ctr_view_follow(int mouse_x)
         bot_x = mouse_x - (BOTTOM_WIDTH - 1);
 
     view_set_x(bot_x);
+
+    // The character's details are drawn in the top left to fit the top screen.
+    if (ctr_rectMap.active == DISPLAY_CHAR_SELECT)
+        ctr_view.top_x = 0;
+
     ctr_view.top_y = 0;
     ctr_view.bot_y = SCREEN_HEIGHT;
 }

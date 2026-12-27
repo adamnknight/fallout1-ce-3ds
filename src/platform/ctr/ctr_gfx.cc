@@ -16,6 +16,7 @@
 #include "plib/gnw/mouse.h"
 #include "plib/gnw/text.h"
 
+#include "game/gmouse.h"
 #include "game/intface.h"
 #include "game/map.h"
 
@@ -339,7 +340,8 @@ static void drawPadPixels()
 
 static bool padVisible()
 {
-    return ctr_rectMap.active == DISPLAY_GUI && !intface_is_hidden();
+    return ctr_rectMap.active == DISPLAY_GUI && !intface_is_hidden()
+        && gmouse_get_cursor() != MOUSE_CURSOR_WAIT_PLANET; // loading
 }
 
 // Colours the strip with the current palette, so that it fades with the game.

@@ -84,7 +84,7 @@ struct ctr_view_t {
 };
 extern ctr_view_t ctr_view;
 
-// Pans the view so that the cursor stays visible.
+// Pans the view so that the cursor stays visible. The main menu has a fixed view.
 void ctr_view_follow(int mouse_x);
 
 // Movies come in several sizes, so the whole frame is shrunk evenly to fit the

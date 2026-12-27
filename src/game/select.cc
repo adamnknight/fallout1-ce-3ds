@@ -722,13 +722,13 @@ static bool select_update_display()
         return false;
     }
 #ifdef __3DS__
-    trans_cscale(monitor,
+    // Stop at the bottom of the top screen, or the rest shows up as stray
+    // pixels when the cursor passes over it.
+    buf_to_buf(monitor,
         350,
-        240,
+        240 - CS_WINDOW_BACKGROUND_Y,
         CS_WINDOW_BACKGROUND_WIDTH,
         select_window_buffer + CS_WINDOW_WIDTH * CS_WINDOW_BACKGROUND_Y + (CS_WINDOW_BACKGROUND_X-15),
-        350,
-        240,
         CS_WINDOW_WIDTH);
 #else
     buf_to_buf(monitor,

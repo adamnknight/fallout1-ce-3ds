@@ -731,6 +731,21 @@ static void ctr_mouse_clip()
         return;
     }
 
+    mouse_clip();
+
+    // All the buttons are on the bottom screen, so keep the cursor there.
+    if (ctr_rectMap.active == DISPLAY_MAIN || ctr_rectMap.active == DISPLAY_CHAR_SELECT) {
+        if (ctr_rectMap.active == DISPLAY_MAIN && mouse_hotx + mouse_x < ctr_view.bot_x) {
+            mouse_x = ctr_view.bot_x - mouse_hotx;
+        }
+        if (mouse_hoty + mouse_y < ctr_view.bot_y) {
+            mouse_y = ctr_view.bot_y - mouse_hoty;
+        } else if (mouse_hoty + mouse_y > ctr_view.bot_y + 239) {
+            mouse_y = ctr_view.bot_y + 239 - mouse_hoty;
+        }
+        return;
+    }
+
     if (ctr_input.mode == DISPLAY_MODE_ADAPT) {
         int src_x = rectMaps[DISPLAY_FIELD][0]->src_x;
         int src_y = rectMaps[DISPLAY_FIELD][0]->src_y;
@@ -750,11 +765,8 @@ static void ctr_mouse_clip()
             } else if (mouse_hoty + mouse_y > src_y + (src_h-1)) {
                 mouse_y = src_y + (src_h-1) - mouse_hoty;
             }
-            return;
         }
     }
-
-    mouse_clip();
 }
 #endif
 

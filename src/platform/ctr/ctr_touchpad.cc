@@ -18,6 +18,8 @@ namespace fallout {
 #define HOLD_TIME 350
 #define CLICK_TIME 70
 
+#define MAIN_BUTTON_X 437
+
 // Frames between moving the cursor somewhere and pressing. A button only takes
 // a press once the cursor is known to be over it, and leaving the button and
 // the window it was over before takes a frame each.
@@ -80,6 +82,13 @@ static bool find_target(int x, int y, int *game_x, int *game_y)
 
     *game_x = ctr_view.bot_x + x;
     *game_y = ctr_view.bot_y + y;
+
+    // On the main menu only the red lights are buttons. Let the words beside
+    // them work as well.
+    if (ctr_rectMap.active == DISPLAY_MAIN && !win_button_at(*game_x, *game_y)
+        && *game_x > MAIN_BUTTON_X && win_button_at(MAIN_BUTTON_X, *game_y))
+        *game_x = MAIN_BUTTON_X;
+
     return true;
 }
 
