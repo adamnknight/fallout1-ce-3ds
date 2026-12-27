@@ -43,6 +43,8 @@ bool isSexWindow = false;
 
 int offsetY_char = 0;
 
+ctr_popup_t ctr_popup = { false, 0, 0, 0, 0, 0, 0 };
+
 ctr_view_t ctr_view = { 40, 0, 80, SCREEN_HEIGHT };
 
 static int clamp_int(int value, int low, int high)
@@ -118,8 +120,65 @@ int getIndicatorSlotNum()
     return indicatorSlotNum;
 }
 
+bool ctr_rectmap_is_game()
+{
+    return ctr_rectMap.active == DISPLAY_FIELD || ctr_rectMap.active == DISPLAY_GUI;
+}
+
+void ctr_popup_update()
+{
+    Rect rect;
+
+    ctr_popup.visible = false;
+
+    if (ctr_rectMap.active != DISPLAY_DYNAMIC && ctr_rectMap.active != DISPLAY_PAUSE)
+        return;
+
+    if (!win_get_top_rect(&rect))
+        return;
+
+    int width = rect.lrx - rect.ulx + 1;
+    int height = rect.lry - rect.uly + 1;
+    if (width > BOTTOM_WIDTH || height > SCREEN_HEIGHT)
+        return;
+
+    ctr_popup.visible = true;
+    ctr_popup.src_x = rect.ulx;
+    ctr_popup.src_y = rect.uly;
+    ctr_popup.width = width;
+    ctr_popup.height = height;
+    ctr_popup.dst_x = (BOTTOM_WIDTH - width) / 2;
+    ctr_popup.dst_y = (SCREEN_HEIGHT - height) / 2;
+}
+
+void ctr_popup_clamp(int *x, int *y)
+{
+    *x = clamp_int(*x, ctr_popup.src_x, ctr_popup.src_x + ctr_popup.width - 1);
+    *y = clamp_int(*y, ctr_popup.src_y, ctr_popup.src_y + ctr_popup.height - 1);
+}
+
+bool ctr_bar_at(int x, int y, int *game_x, int *game_y)
+{
+    // Screen coordinates of the rects count upwards from the bottom.
+    for (int i = 0; i < numRectsInMap[DISPLAY_GUI]; ++i) {
+        rectMap_t *rect = rectMaps[DISPLAY_GUI][i];
+        int top = SCREEN_HEIGHT - (rect->dst_y + rect->dst_h);
+
+        if (x >= rect->dst_x && x < rect->dst_x + rect->dst_w &&
+                y >= top && y < top + rect->dst_h) {
+            *game_x = rect->src_x + (x - rect->dst_x);
+            *game_y = rect->src_y + (y - top);
+            return true;
+        }
+    }
+
+    return false;
+}
+
 void setActiveRectMap(rectMap_e rectmap)
 {
+    rectMap_e previous = ctr_rectMap.active;
+
     if (rectmap != DISPLAY_LAST) {
         ctr_rectMap.main = rectmap;
     }
@@ -128,6 +187,10 @@ void setActiveRectMap(rectMap_e rectmap)
         ctr_rectMap.active = DISPLAY_FULL;
     else
         ctr_rectMap.active = ctr_rectMap.main;
+
+    if (ctr_rectMap.active != previous &&
+            (ctr_rectMap.active == DISPLAY_DYNAMIC || ctr_rectMap.active == DISPLAY_PAUSE))
+        ctr_gfx_keep_top(ctr_rectMap.active == DISPLAY_PAUSE);
 
     if (ctr_rectMap.main == DISPLAY_GUI)
         ctr_input_center_mouse();

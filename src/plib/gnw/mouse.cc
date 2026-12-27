@@ -722,6 +722,15 @@ static void mouse_clip()
 #ifdef __3DS__
 static void ctr_mouse_clip()
 {
+    if (ctr_popup.visible) {
+        int x = mouse_hotx + mouse_x;
+        int y = mouse_hoty + mouse_y;
+        ctr_popup_clamp(&x, &y);
+        mouse_x = x - mouse_hotx;
+        mouse_y = y - mouse_hoty;
+        return;
+    }
+
     if (ctr_input.mode == DISPLAY_MODE_ADAPT) {
         int src_x = rectMaps[DISPLAY_FIELD][0]->src_x;
         int src_y = rectMaps[DISPLAY_FIELD][0]->src_y;

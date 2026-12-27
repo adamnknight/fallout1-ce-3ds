@@ -309,6 +309,19 @@ void touch_process_gesture()
     }
 }
 
+void touch_reset()
+{
+    for (int index = 0; index < MAX_TOUCHES; index++) {
+        touches[index].used = false;
+    }
+
+    while (!gestureEventsQueue.empty()) {
+        gestureEventsQueue.pop();
+    }
+
+    currentGesture.type = kUnrecognized;
+}
+
 bool touch_get_gesture(Gesture* gesture)
 {
     if (gestureEventsQueue.empty()) {

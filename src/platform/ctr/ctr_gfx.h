@@ -26,6 +26,11 @@ typedef struct {
 } ctr_gfx_t;
 extern ctr_gfx_t ctr_gfx;
 
+// Keeps a copy of what the top screen shows, for as long as a small window is
+// open on the bottom one. With `game` set, the copy is always of the game
+// itself, even when coming back from another menu.
+void ctr_gfx_keep_top(bool game);
+
 void ctr_gfx_draw(SDL_Surface* gSdlSurface);
 
 void ctr_gfx_reinit(void);

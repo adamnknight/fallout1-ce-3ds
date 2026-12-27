@@ -97,6 +97,24 @@ void ctr_view_follow(int mouse_x);
 
 void ctr_view_movie(int pad_x, int pad_y);
 
+// A window small enough for the bottom screen is shown there whole, and the top
+// screen keeps the picture it had when the window opened.
+struct ctr_popup_t {
+    bool visible;
+    int src_x, src_y;
+    int width, height;
+    int dst_x, dst_y; // counted from the top left of the bottom screen
+};
+extern ctr_popup_t ctr_popup;
+
+void ctr_popup_update();
+void ctr_popup_clamp(int *x, int *y);
+
+// Finds the interface bar pixel shown at a bottom screen position.
+bool ctr_bar_at(int x, int y, int *game_x, int *game_y);
+
+bool ctr_rectmap_is_game();
+
 // Sizes the gameplay view for the screen it is on, without scaling.
 void setRectMapField(bool isTop);
 

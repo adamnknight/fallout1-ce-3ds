@@ -1134,6 +1134,47 @@ int win_get_top_win(int x, int y)
     return -1;
 }
 
+// Finds the frontmost visible window, not counting the background.
+bool win_get_top_rect(Rect* rect)
+{
+    for (int index = num_windows - 1; index > 0; index--) {
+        Window* w = window[index];
+        if ((w->flags & WINDOW_HIDDEN) == 0) {
+            rectCopy(rect, &(w->rect));
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Tells if there is an enabled button at the given screen position.
+bool win_button_at(int x, int y)
+{
+    int win = win_get_top_win(x, y);
+    if (win == -1) {
+        return false;
+    }
+
+    Window* w = GNW_find(win);
+    if (w == NULL || (w->flags & WINDOW_HIDDEN) != 0) {
+        return false;
+    }
+
+    x -= w->rect.ulx;
+    y -= w->rect.uly;
+
+    for (Button* button = w->buttonListHead; button != NULL; button = button->next) {
+        if ((button->flags & BUTTON_FLAG_DISABLED) == 0
+            && x >= button->rect.ulx && x <= button->rect.lrx
+            && y >= button->rect.uly && y <= button->rect.lry) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 // 0x4C39D0
 int win_width(int win)
 {

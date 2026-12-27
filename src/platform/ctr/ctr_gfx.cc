@@ -4,13 +4,17 @@
 #include "ctr_gfx.h"
 #include "ctr_rectmap.h"
 #include "ctr_sys.h"
+#include "ctr_touchpad.h"
 
 #include "vshader_shbin.h"
 #include "frame_tex.h"
 
+#include "game/intface.h"
+#include "plib/color/color.h"
 #include "plib/gnw/gnw.h"
 #include "plib/gnw/memory.h"
 #include "plib/gnw/mouse.h"
+#include "plib/gnw/text.h"
 
 namespace fallout {
 
@@ -32,6 +36,22 @@ static const uint16_t renderTextureWidth = 1024;
 static const uint16_t renderTextureHeight = 512;
 static const uint32_t renderTextureStride = renderTextureWidth * 3;
 static const uint32_t renderTextureByteCount = renderTextureStride * renderTextureHeight;
+
+// The game picture is 640 wide, which leaves columns 640-1023 of the texture
+// free. They hold the kept top screen, in two halves, and the touchpad strip.
+#define KEPT_X 640
+#define KEPT_HALF_WIDTH 200
+#define KEPT_HEIGHT 240
+#define PAD_X 840
+#define PAD_HALF_WIDTH (TOUCHPAD_WIDTH / 2)
+
+static uint8_t *keptGameData;
+static uint8_t padPixels[TOUCHPAD_WIDTH * TOUCHPAD_HEIGHT];
+static bool padDrawn = false;
+
+// What the last picture sent to the screens was.
+static rectMap_e lastDrawn = DISPLAY_LAST;
+static bool lastWasPopup = false;
 
 static C3D_Tex render_tex;
 static C3D_Tex static_tex;
@@ -201,6 +221,134 @@ static void drawBar(float shift_x)
         drawMapRect(rectMaps[DISPLAY_GUI_INDICATOR][i], shift_x);
 }
 
+static uint8_t *texturePixel(int x, int y)
+{
+    return renderTextureData + y * renderTextureStride + x * 3;
+}
+
+void ctr_gfx_keep_top(bool game)
+{
+    // `ctr_rectMap.active` has changed already, but the texture still holds the
+    // last picture without the new window.
+    bool from_game = lastDrawn == DISPLAY_FIELD || lastDrawn == DISPLAY_GUI;
+
+    if (game && !from_game) {
+        for (int y = 0; y < KEPT_HEIGHT * 2; y++)
+            memcpy(texturePixel(KEPT_X, y), keptGameData + y * KEPT_HALF_WIDTH * 3, KEPT_HALF_WIDTH * 3);
+        return;
+    }
+
+    // Opened from another small window: the top screen stays as it is.
+    if (lastWasPopup)
+        return;
+
+    int src_x = ctr_view.top_x;
+    int src_y = ctr_view.top_y;
+    if (from_game) {
+        src_x = rectMaps[DISPLAY_FIELD][0]->src_x;
+        src_y = rectMaps[DISPLAY_FIELD][0]->src_y;
+        if (src_x > 640 - KEPT_HALF_WIDTH * 2)
+            src_x = 640 - KEPT_HALF_WIDTH * 2;
+    }
+
+    for (int y = 0; y < KEPT_HEIGHT; y++) {
+        for (int half = 0; half < 2; half++) {
+            uint8_t *kept = texturePixel(KEPT_X, y + half * KEPT_HEIGHT);
+            memcpy(kept, texturePixel(src_x + half * KEPT_HALF_WIDTH, src_y + y), KEPT_HALF_WIDTH * 3);
+            if (from_game)
+                memcpy(keptGameData + (y + half * KEPT_HEIGHT) * KEPT_HALF_WIDTH * 3, kept, KEPT_HALF_WIDTH * 3);
+        }
+    }
+}
+
+// Draws the strip in game colours, once, as palette indexes.
+static void drawPadPixels()
+{
+    const int frame = colorTable[14 << 5];
+    const int dots = colorTable[7 << 5];
+    const char *label = "TOUCHPAD";
+
+    memset(padPixels, colorTable[0], sizeof(padPixels));
+
+    for (int y = 8; y < TOUCHPAD_HEIGHT - 4; y += 8) {
+        for (int x = 8; x < TOUCHPAD_WIDTH - 4; x += 8)
+            padPixels[y * TOUCHPAD_WIDTH + x] = dots;
+    }
+
+    for (int x = 2; x < TOUCHPAD_WIDTH - 2; x++) {
+        padPixels[2 * TOUCHPAD_WIDTH + x] = frame;
+        padPixels[(TOUCHPAD_HEIGHT - 3) * TOUCHPAD_WIDTH + x] = frame;
+    }
+    for (int y = 2; y < TOUCHPAD_HEIGHT - 2; y++) {
+        padPixels[y * TOUCHPAD_WIDTH + 2] = frame;
+        padPixels[y * TOUCHPAD_WIDTH + TOUCHPAD_WIDTH - 3] = frame;
+    }
+
+    int font = text_curr();
+    text_font(101);
+    int width = text_width(label);
+    int left = (TOUCHPAD_WIDTH - width) / 2;
+    int top = (TOUCHPAD_HEIGHT - text_height()) / 2;
+    for (int y = top - 2; y < top + text_height() + 2; y++)
+        memset(padPixels + y * TOUCHPAD_WIDTH + left - 6, colorTable[0], width + 12);
+    text_to_buf(padPixels + top * TOUCHPAD_WIDTH + left, label, width, TOUCHPAD_WIDTH, frame);
+    text_font(font);
+
+    padDrawn = true;
+}
+
+static bool padVisible()
+{
+    return ctr_rectMap.active == DISPLAY_GUI && !intface_is_hidden();
+}
+
+// Colours the strip with the current palette, so that it fades with the game.
+static void updatePad(const SDL_Color *palette)
+{
+    if (!padVisible())
+        return;
+
+    if (!padDrawn)
+        drawPadPixels();
+
+    for (int y = 0; y < TOUCHPAD_HEIGHT; y++) {
+        for (int half = 0; half < 2; half++) {
+            uint8_t *dst = texturePixel(PAD_X, y + half * TOUCHPAD_HEIGHT);
+            uint8_t *src = padPixels + y * TOUCHPAD_WIDTH + half * PAD_HALF_WIDTH;
+            for (int x = 0; x < PAD_HALF_WIDTH; x++) {
+                const SDL_Color *color = &palette[src[x]];
+                *dst++ = color->b;
+                *dst++ = color->g;
+                *dst++ = color->r;
+            }
+        }
+    }
+}
+
+static void drawPad()
+{
+    if (!padVisible())
+        return;
+
+    for (int half = 0; half < 2; half++)
+        drawRect(PAD_X, half * TOUCHPAD_HEIGHT, PAD_HALF_WIDTH, TOUCHPAD_HEIGHT,
+                half * PAD_HALF_WIDTH, KEPT_HEIGHT - TOUCHPAD_HEIGHT, PAD_HALF_WIDTH, TOUCHPAD_HEIGHT);
+}
+
+static void drawKeptTop()
+{
+    for (int half = 0; half < 2; half++)
+        drawRect(KEPT_X, half * KEPT_HEIGHT, KEPT_HALF_WIDTH, KEPT_HEIGHT,
+                half * KEPT_HALF_WIDTH, 0, KEPT_HALF_WIDTH, KEPT_HEIGHT);
+}
+
+static void drawPopup()
+{
+    drawRect(ctr_popup.src_x, ctr_popup.src_y, ctr_popup.width, ctr_popup.height,
+            ctr_popup.dst_x, KEPT_HEIGHT - ctr_popup.dst_y - ctr_popup.height,
+            ctr_popup.width, ctr_popup.height);
+}
+
 static void updateView()
 {
     if (ctr_rectMap.active == DISPLAY_MOVIE) {
@@ -218,14 +366,15 @@ static void updateView()
 
 void drawRects()
 {
-    bool gameplay = ctr_rectMap.active == DISPLAY_FIELD || ctr_rectMap.active == DISPLAY_GUI;
-    if (!gameplay)
+    if (!ctr_rectmap_is_game() && !ctr_popup.visible)
         updateView();
 
     beginRender(false);
     drawTopRenderTarget(0x000000);
 
-    if (ctr_rectMap.active == DISPLAY_GUI)
+    if (ctr_popup.visible)
+        drawKeptTop();
+    else if (ctr_rectMap.active == DISPLAY_GUI)
         drawMapRect(rectMaps[DISPLAY_FIELD][0], 0);
     else if (ctr_rectMap.active == DISPLAY_FIELD)
         drawBar(40);
@@ -234,7 +383,10 @@ void drawRects()
 
     drawBottomRenderTarget(0x000000);
 
-    if (ctr_rectMap.active == DISPLAY_GUI) {
+    if (ctr_popup.visible) {
+        drawPopup();
+    } else if (ctr_rectMap.active == DISPLAY_GUI) {
+        drawPad();
         drawBar(0);
     } else if (ctr_rectMap.active == DISPLAY_FIELD) {
         drawMapRect(rectMaps[DISPLAY_FIELD][0], 0);
@@ -250,6 +402,9 @@ void drawRects()
 #endif
 
     finishRender();
+
+    lastDrawn = ctr_rectMap.active;
+    lastWasPopup = ctr_popup.visible;
 }
 
 void ctr_gfx_draw(SDL_Surface* gSdlSurface)
@@ -303,6 +458,9 @@ void ctr_gfx_draw(SDL_Surface* gSdlSurface)
         }
     }
 
+    ctr_popup_update();
+    updatePad(palette);
+
     GSPGPU_FlushDataCache(renderTextureData, renderTextureByteCount);
 
     C3D_SyncDisplayTransfer((u32*)renderTextureData, GX_BUFFER_DIM(renderTextureWidth, renderTextureHeight),
@@ -351,6 +509,12 @@ void initTransferTexture()
     renderTextureData = (uint8_t *)linearAlloc(renderTextureByteCount);
 
     memset(renderTextureData, 0, renderTextureByteCount);
+
+    keptGameData = (uint8_t *)calloc(KEPT_HALF_WIDTH * KEPT_HEIGHT * 2, 3);
+    if (keptGameData == NULL) {
+        GNWSystemError("initTransferTexture failed\n");
+        exit(EXIT_FAILURE);
+    }
 
     C3D_TexInitVRAM(&render_tex, renderTextureWidth, renderTextureHeight, GPU_RGB8);
 
@@ -440,6 +604,7 @@ void ctr_gfx_exit()
     DVLB_Free(vshader_dvlb);
 
     linearFree(renderTextureData);
+    free(keptGameData);
     C3D_TexDelete(&render_tex);
     C3D_TexDelete(&static_tex);
 

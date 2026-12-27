@@ -38,6 +38,7 @@ extern float offsetY_field_scaled_max;
 extern int currentInput;
 
 void ctr_input_center_mouse(void);
+void ctr_input_move_mouse(int x, int y);
 
 void ctr_input_get_touch(int *newX, int *newY);
 void ctr_input_process(void);

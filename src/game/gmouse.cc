@@ -2343,7 +2343,10 @@ static int gmouse_check_scrolling(int x, int y, int cursor)
                 return -1;
             }
 
-            int scroll_border = (ctr_input.frame.kHeld & KEY_TOUCH) ? 10 : 0;
+            // A stylus on the map itself can't quite reach the edge. The
+            // touchpad can, so it needs no margin.
+            int scroll_border = (ctr_rectMap.active == DISPLAY_FIELD
+                                    && (ctr_input.frame.kHeld & KEY_TOUCH)) ? 10 : 0;
 
             offsetX_field = rectMaps[DISPLAY_FIELD][0]->src_x;
             offsetY_field = rectMaps[DISPLAY_FIELD][0]->src_y;

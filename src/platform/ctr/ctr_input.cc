@@ -1,3 +1,4 @@
+#include <math.h>
 #include <string.h>
 #include <stdio.h>
 
@@ -5,6 +6,7 @@
 #include "ctr_gfx.h"
 #include "ctr_rectmap.h"
 #include "ctr_sys.h"
+#include "ctr_touchpad.h"
 
 #include "platform_compat.h"
 
@@ -16,6 +18,7 @@
 #include "plib/gnw/debug.h"
 
 #include "game/gdialog.h"
+#include "game/intface.h"
 #include "game/map.h"
 #include "game/scripts.h"
 
@@ -49,12 +52,17 @@ static int num_words;
 static int dictId = -1;
 
 
-void ctr_input_center_mouse(void)
+void ctr_input_move_mouse(int x, int y)
 {
     mouse_hide();
-    mouse_set_position(offsetX_field + (rectMaps[DISPLAY_FIELD][0]->src_w / 2),
-            offsetY_field + (rectMaps[DISPLAY_FIELD][0]->src_h / 2));
+    mouse_set_position(x, y);
     mouse_show();
+}
+
+void ctr_input_center_mouse(void)
+{
+    ctr_input_move_mouse(offsetX_field + (rectMaps[DISPLAY_FIELD][0]->src_w / 2),
+            offsetY_field + (rectMaps[DISPLAY_FIELD][0]->src_h / 2));
 }
 
 void ctr_input_get_touch(int *newX, int *newY)
@@ -66,18 +74,7 @@ void ctr_input_get_touch(int *newX, int *newY)
         *newX = rectMaps[DISPLAY_FIELD][0]->src_x + x;
         *newY = rectMaps[DISPLAY_FIELD][0]->src_y + y;
     } else if (ctr_rectMap.active == DISPLAY_GUI) {
-        // The interface bar: find the piece under the stylus. Screen
-        // coordinates of the rects count upwards from the bottom.
-        for (int i = 0; i < numRectsInMap[DISPLAY_GUI]; ++i) {
-            rectMap_t *rect = rectMaps[DISPLAY_GUI][i];
-            int top = 240 - (rect->dst_y + rect->dst_h);
-
-            if (x >= rect->dst_x && x < rect->dst_x + rect->dst_w &&
-                    y >= top && y < top + rect->dst_h) {
-                *newX = rect->src_x + (x - rect->dst_x);
-                *newY = rect->src_y + (y - top);
-            }
-        }
+        ctr_bar_at(x, y, newX, newY);
     } else {
         *newX = ctr_view.bot_x + x;
         *newY = ctr_view.bot_y + y;
@@ -99,6 +96,10 @@ void ctr_input_process(void)
             ctr_input.frame.touchY = touchY;
         }
 
+        // The touchpad reads the screen itself.
+        if (ctr_touchpad_active() && e.type != SDL_QUIT)
+            continue;
+
         switch (e.type) {
         case SDL_FINGERDOWN:
             touch_handle_start(&(e.tfinger));
@@ -115,7 +116,10 @@ void ctr_input_process(void)
             break;
         }
     }
-    touch_process_gesture();
+    if (ctr_touchpad_active())
+        touch_reset();
+    else
+        touch_process_gesture();
 
     ctr_input.frame.kHeld = hidKeysHeld();
 
@@ -130,55 +134,87 @@ void ctr_input_process(void)
     }
 }
 
-void input_frame_touch(void)
+// Turns a stick position into a speed in pixels per second. Gentle near the
+// middle for aiming at small things, fast at the rim for crossing the screen.
+static void stick_velocity(int dx, int dy, float *vx, float *vy)
 {
-    return;
+    const float deadzone = 20.f;
+    const float range = 125.f;
+
+    float length = sqrtf((float)(dx * dx + dy * dy));
+    if (length <= deadzone)
+        return;
+
+    float push = (length - deadzone) / range;
+    if (push > 1.f)
+        push = 1.f;
+
+    float speed = 40.f + 160.f * push + 440.f * push * push * push;
+    *vx += dx / length * speed;
+    *vy -= dy / length * speed;
 }
 
 void input_frame_axis(int *delta_x, int *delta_y)
 {
+    static u64 last_time = 0;
+    static float rest_x = 0.f;
+    static float rest_y = 0.f;
+
+    u64 now = osGetTime();
+    u64 elapsed = now - last_time;
+    last_time = now;
+    if (elapsed > 50)
+        elapsed = 50;
+
+    if ((ctr_rectMap.active == DISPLAY_MOVIE) || (ctr_rectMap.active == DISPLAY_SPLASH))
+        return;
+
+    circlePosition circle;
+    hidCircleRead(&circle);
+
+    circlePosition cstick;
+    hidCstickRead(&cstick);
+
+    float vx = 0.f;
+    float vy = 0.f;
+    stick_velocity(circle.dx, circle.dy, &vx, &vy);
+    stick_velocity(cstick.dx, cstick.dy, &vx, &vy);
+
+    if (vx == 0.f && vy == 0.f) {
+        rest_x = 0.f;
+        rest_y = 0.f;
+        return;
+    }
+
+    // Keep the fractions, so slow movement is smooth and the speed does not
+    // depend on how often this runs.
+    rest_x += vx * elapsed / 1000.f;
+    rest_y += vy * elapsed / 1000.f;
+
+    int move_x = (int)rest_x;
+    int move_y = (int)rest_y;
+    rest_x -= move_x;
+    rest_y -= move_y;
+
+    *delta_x += move_x;
+    *delta_y += move_y;
+}
+
+// During the game the cursor belongs to the map. The interface bar is worked
+// by touch, so the cursor stops at the edge of the map instead of entering it.
+static void keep_cursor_on_map(int *delta_x, int *delta_y)
+{
+    if (!ctr_rectmap_is_game() || (*delta_x == 0 && *delta_y == 0))
+        return;
+
     int x, y;
-    int moveX;
-    int moveY;
-
-    // The cursor also pans the view, so it has to move on every menu.
-    if ((ctr_rectMap.active != DISPLAY_MOVIE) && (ctr_rectMap.active != DISPLAY_SPLASH)) {
-
-        circlePosition circle;
-        hidCircleRead(&circle);
-
-        circlePosition cstick;
-        hidCstickRead(&cstick);
-
-        // both axis for now
-        moveX = (int)circle.dx / 15 + (int)cstick.dx / 15;
-        moveY = -((int)circle.dy / 15 + (int)cstick.dy / 15);
-
-        if (abs(moveX) < 2) {
-            moveX = 0;
-        }
-        if (abs(moveY) < 2) {
-            moveY = 0;
-        }
-
-        if ((ctr_rectMap.active == DISPLAY_FIELD) || (ctr_rectMap.active == DISPLAY_GUI)) {
-            if ((moveX != 0) || (moveY != 0)) {
-                mouse_get_position(&x, &y);
-                if (y > 380) {
-                    ctr_input_center_mouse();
-                } else if (y + moveY >= 380) {
-                    mouse_hide();
-                    mouse_set_position(x, 379);
-                    mouse_show();
-                } else {
-                    *delta_x += moveX;
-                    *delta_y += moveY;
-                }
-            }
-        } else {
-            *delta_x += moveX;
-            *delta_y += moveY;
-        }
+    mouse_get_position(&x, &y);
+    if (y >= 380) {
+        ctr_input_center_mouse();
+        *delta_x = 0;
+        *delta_y = 0;
+    } else if (y + *delta_y >= 380) {
+        *delta_y = 379 - y;
     }
 }
 
@@ -230,31 +266,40 @@ void input_frame_buttons(int *delta_x, int *delta_y, int *buttons)
     }
 
     if (key_combi_flags == FLAG_NONE) {
-        if (KEY_PRESS(KEY_L)) {
+        bool game = ctr_rectmap_is_game();
+        bool pointer = (ctr_rectMap.active != DISPLAY_MOVIE) && (ctr_rectMap.active != DISPLAY_SPLASH);
+
+        // Left click, held for as long as the button is.
+        if (pointer && KEY_HELD(KEY_A | KEY_R | KEY_ZL)) {
+            *buttons |= MOUSE_STATE_LEFT_BUTTON_DOWN;
+        }
+
+        // Right click.
+        if ((KEY_PRESS(KEY_L)) || (KEY_PRESS(KEY_ZR)) || (game && (KEY_PRESS(KEY_B)))) {
             *buttons |= MOUSE_STATE_RIGHT_BUTTON_DOWN;
         }
 
-        if ((ctr_rectMap.active != DISPLAY_MOVIE) && (ctr_rectMap.active != DISPLAY_SPLASH)) {
-            if (KEY_HELD(KEY_R)) {
-                *buttons |= MOUSE_STATE_LEFT_BUTTON_DOWN;
+        // Back. Left out where it would end a conversation or quit.
+        if (KEY_PRESS(KEY_B)) {
+            if (pointer && !game &&
+                    (ctr_rectMap.active != DISPLAY_MAIN) &&
+                    (ctr_rectMap.active != DISPLAY_FULL) &&
+                    (ctr_rectMap.active != DISPLAY_DIALOG)) {
+                GNW_add_input_buffer(KEY_ESCAPE);
             }
-        }
-
-        if ((KEY_PRESS(KEY_A)) || (KEY_PRESS(KEY_ZL))) {
-            if ((ctr_rectMap.active == DISPLAY_FIELD) || (ctr_rectMap.active == DISPLAY_GUI)) {
-                if (ctr_rectMap.active == DISPLAY_FIELD)
-                    setActiveRectMap(DISPLAY_GUI);
-                else
-                    setActiveRectMap(DISPLAY_FIELD);
-            }
-        }
-
-        if (KEY_PRESS(KEY_Y)) {
-            // ctr_input.mode = ((ctr_input.mode + 1) % DISPLAY_MODE_LAST);
         }
 
         if (KEY_PRESS(KEY_X)) {
-            // currentInput = ((currentInput + 1) % (INPUT_LAST));
+            if (game && intface_is_enabled())
+                GNW_add_input_buffer(KEY_LOWERCASE_I);
+        }
+
+        // Swap the map and the interface bar between the screens.
+        if (KEY_PRESS(KEY_Y)) {
+            if (ctr_rectMap.active == DISPLAY_FIELD)
+                setActiveRectMap(DISPLAY_GUI);
+            else if (ctr_rectMap.active == DISPLAY_GUI)
+                setActiveRectMap(DISPLAY_FIELD);
         }
 
         if ((ctr_rectMap.active == DISPLAY_FIELD) || (ctr_rectMap.active == DISPLAY_GUI)) {
@@ -359,8 +404,26 @@ int ctr_input_frame(void)
     int delta_y = 0;
     int buttons = 0;
 
-    input_frame_touch();
+    // Some loops wait for a button to be let go without processing events, so
+    // read the hardware here as well.
+    hidScanInput();
+    ctr_input.frame.kHeld = hidKeysHeld();
+
+    if (ctr_popup.visible) {
+        int x, y;
+        mouse_get_position(&x, &y);
+        int inside_x = x;
+        int inside_y = y;
+        ctr_popup_clamp(&inside_x, &inside_y);
+        if (inside_x != x || inside_y != y)
+            ctr_input_move_mouse(ctr_popup.src_x + ctr_popup.width / 2,
+                    ctr_popup.src_y + ctr_popup.height / 2);
+    }
+
+    ctr_touchpad_frame(&delta_x, &delta_y, &buttons);
     input_frame_axis(&delta_x, &delta_y);
+    if (!ctr_touchpad_pressing())
+        keep_cursor_on_map(&delta_x, &delta_y);
     input_frame_buttons(&delta_x, &delta_y, &buttons);
 
     if ((delta_x != 0) || (delta_y != 0) || (buttons != 0)) {
