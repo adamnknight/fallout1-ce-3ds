@@ -23,6 +23,7 @@ typedef struct {
     bool overlayEnable;
     bool overlayEnableExtra;
     bool isWide;
+    bool isStereo;
 } ctr_gfx_t;
 extern ctr_gfx_t ctr_gfx;
 

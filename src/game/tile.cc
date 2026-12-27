@@ -19,6 +19,10 @@
 #include "plib/gnw/grbuf.h"
 #include "plib/gnw/input.h"
 
+#ifdef __3DS__
+#include "platform/ctr/ctr_stereo.h"
+#endif
+
 namespace fallout {
 
 #define TILE_IS_VALID(tile) ((tile) >= 0 && (tile) < grid_size)
@@ -583,6 +587,9 @@ static void refresh_mapper(Rect* rect, int elevation)
         rectToUpdate.lry - rectToUpdate.uly + 1,
         buf_full,
         0);
+#ifdef __3DS__
+    ctr_stereo_clear(rectToUpdate.ulx, rectToUpdate.uly, rectGetWidth(&rectToUpdate), rectGetHeight(&rectToUpdate));
+#endif
 
     square_render_floor(&rectToUpdate, elevation);
     grid_render(&rectToUpdate, elevation);
@@ -606,6 +613,9 @@ static void refresh_game(Rect* rect, int elevation)
         rectGetHeight(&rectToUpdate),
         buf_full,
         0);
+#ifdef __3DS__
+    ctr_stereo_clear(rectToUpdate.ulx, rectToUpdate.uly, rectGetWidth(&rectToUpdate), rectGetHeight(&rectToUpdate));
+#endif
 
     square_render_floor(&rectToUpdate, elevation);
     obj_render_pre_roof(&rectToUpdate, elevation);
@@ -1356,6 +1366,15 @@ static void roof_draw(int fid, int x, int y, Rect* rect, int light)
                             cr->uly,
                             buf_full,
                             light);
+#ifdef __3DS__
+                        ctr_stereo_mark_height(tileFrmBuffer + tileWidth * (cr->uly - tileRect.uly) + (cr->ulx - tileRect.ulx),
+                            cr->lrx - cr->ulx + 1,
+                            cr->lry - cr->uly + 1,
+                            tileWidth,
+                            cr->ulx,
+                            cr->uly,
+                            STEREO_ROOF_HEIGHT);
+#endif
                     }
                 }
 
@@ -1371,6 +1390,9 @@ static void roof_draw(int fid, int x, int y, Rect* rect, int light)
                     light);
             } else {
                 dark_trans_buf_to_buf(tileFrmBuffer, tileRect.lrx - tileRect.ulx + 1, tileRect.lry - tileRect.uly + 1, tileWidth, buf, tileRect.ulx, tileRect.uly, buf_full, light);
+#ifdef __3DS__
+                ctr_stereo_mark_height(tileFrmBuffer, tileRect.lrx - tileRect.ulx + 1, tileRect.lry - tileRect.uly + 1, tileWidth, tileRect.ulx, tileRect.uly, STEREO_ROOF_HEIGHT);
+#endif
             }
 
             art_ptr_unlock(eggFrmHandle);

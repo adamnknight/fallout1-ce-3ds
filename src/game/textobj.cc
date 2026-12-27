@@ -12,6 +12,10 @@
 #include "plib/gnw/memory.h"
 #include "plib/gnw/text.h"
 
+#ifdef __3DS__
+#include "platform/ctr/ctr_stereo.h"
+#endif
+
 namespace fallout {
 
 // The maximum number of text objects that can exist at the same time.
@@ -333,6 +337,9 @@ void text_object_render(Rect* rect)
     for (index = 0; index < text_object_index; index++) {
         textObject = text_object_list[index];
         tile_coord(textObject->tile, &(textObject->x), &(textObject->y), map_elevation);
+#ifdef __3DS__
+        int groundRow = textObject->y + 8;
+#endif
         textObject->x += textObject->sx;
         textObject->y += textObject->sy;
 
@@ -347,6 +354,15 @@ void text_object_render(Rect* rect)
                 textObject->width,
                 display_buffer + display_width * textObjectRect.uly + textObjectRect.ulx,
                 display_width);
+#ifdef __3DS__
+            ctr_stereo_mark(textObject->data + textObject->width * (textObjectRect.uly - textObject->y) + (textObjectRect.ulx - textObject->x),
+                textObjectRect.lrx - textObjectRect.ulx + 1,
+                textObjectRect.lry - textObjectRect.uly + 1,
+                textObject->width,
+                textObjectRect.ulx,
+                textObjectRect.uly,
+                groundRow);
+#endif
         }
     }
 }

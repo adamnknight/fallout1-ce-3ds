@@ -3,6 +3,7 @@
 #include "ctr_input.h"
 #include "ctr_gfx.h"
 #include "ctr_rectmap.h"
+#include "ctr_stereo.h"
 #include "ctr_sys.h"
 
 #include "vshader_shbin.h"
@@ -11,6 +12,8 @@
 #include "plib/gnw/gnw.h"
 #include "plib/gnw/memory.h"
 #include "plib/gnw/mouse.h"
+
+#include "game/map.h"
 
 namespace fallout {
 
@@ -25,6 +28,7 @@ static C3D_Mtx topProjection;
 static C3D_Mtx bottomProjection;
 
 static C3D_RenderTarget *topRenderTarget;
+static C3D_RenderTarget *topRightRenderTarget;
 static C3D_RenderTarget *bottomRenderTarget;
 
 static uint8_t *renderTextureData;
@@ -35,12 +39,24 @@ static const uint32_t renderTextureByteCount = renderTextureStride * renderTextu
 
 static C3D_Tex render_tex;
 static C3D_Tex static_tex;
+
+// Both eyes' pictures of the map, one above the other.
+static const int eyeTextureSize = 512;
+static uint8_t *eyeTextureData;
+static C3D_Tex eye_tex;
+static uint8_t eyePixels[2][STEREO_VIEW_WIDTH * STEREO_VIEW_HEIGHT];
+
+// The interface bar with the status indicators above it.
+#define INTERFACE_TOP_Y 359
+
+static bool canBeWide;
+static float stereoStrength;
 static bool targetTop;
 
 static C2D_TextBuf overlayTextBuf;
 
 void beginRender(bool vSync);
-void drawTopRenderTarget(uint32_t clearColor);
+void drawTopRenderTarget(C3D_RenderTarget* target, uint32_t clearColor);
 void drawBottomRenderTarget(uint32_t clearColor);
 void finishRender();
 
@@ -222,6 +238,24 @@ static void updateView()
     }
 }
 
+static void drawTop(bool right)
+{
+    if (ctr_rectMap.active == DISPLAY_GUI && ctr_gfx.isStereo) {
+        C3D_TexBind(0, &eye_tex);
+        _drawRect(eyeTextureSize, eyeTextureSize, 0, right ? STEREO_VIEW_HEIGHT : 0, STEREO_VIEW_WIDTH, STEREO_VIEW_HEIGHT,
+                0, 0, STEREO_VIEW_WIDTH, STEREO_VIEW_HEIGHT);
+        C3D_TexBind(0, &render_tex);
+    } else if (ctr_rectMap.active == DISPLAY_GUI) {
+        drawMapRect(rectMaps[DISPLAY_FIELD][0], 0);
+    } else if (ctr_rectMap.active == DISPLAY_FIELD) {
+        drawBar(40);
+    } else if (ctr_rectMap.active == DISPLAY_MOVIE) {
+        drawMovie(ctr_gfx.isStereo ? ctr_stereo_flat_shift(right, stereoStrength) : 0);
+    } else {
+        drawRect(ctr_view.top_x, ctr_view.top_y, 400, 240, 0, 0, 400, 240);
+    }
+}
+
 void drawRects()
 {
     bool gameplay = ctr_rectMap.active == DISPLAY_FIELD || ctr_rectMap.active == DISPLAY_GUI;
@@ -229,16 +263,13 @@ void drawRects()
         updateView();
 
     beginRender(false);
-    drawTopRenderTarget(0x000000);
+    drawTopRenderTarget(topRenderTarget, 0x000000);
+    drawTop(false);
 
-    if (ctr_rectMap.active == DISPLAY_GUI)
-        drawMapRect(rectMaps[DISPLAY_FIELD][0], 0);
-    else if (ctr_rectMap.active == DISPLAY_FIELD)
-        drawBar(40);
-    else if (ctr_rectMap.active == DISPLAY_MOVIE)
-        drawMovie(0);
-    else
-        drawRect(ctr_view.top_x, ctr_view.top_y, 400, 240, 0, 0, 400, 240);
+    if (ctr_gfx.isStereo) {
+        drawTopRenderTarget(topRightRenderTarget, 0x000000);
+        drawTop(true);
+    }
 
     drawBottomRenderTarget(0x000000);
 
@@ -260,8 +291,67 @@ void drawRects()
     finishRender();
 }
 
+// The top screen has 800 narrow columns: one 800 column picture (wide), or 400
+// for each eye. Follow the 3D slider between the two.
+static void updateStereo()
+{
+    stereoStrength = canBeWide ? osGet3DSliderState() : 0.f;
+
+    bool wantStereo = stereoStrength > 0.f;
+    if (wantStereo == ctr_gfx.isStereo)
+        return;
+
+    C3D_FrameSync();
+    ctr_gfx.isStereo = wantStereo;
+    ctr_gfx.isWide = canBeWide && !wantStereo;
+    if (wantStereo) {
+        gfxSetWide(false);
+        gfxSet3D(true);
+    } else {
+        gfxSet3D(false);
+        gfxSetWide(ctr_gfx.isWide);
+    }
+    ctr_gfx_reinit();
+}
+
+// Draws the map once for each eye and uploads both pictures.
+static void updateEyes(SDL_Surface* surface)
+{
+    const unsigned char* map = win_get_buf(display_win);
+    if (map == NULL)
+        return;
+
+    const rectMap_t* field = rectMaps[DISPLAY_FIELD][0];
+    const SDL_Color* palette = surface->format->palette->colors;
+    int mouse_x, mouse_y;
+    mouse_get_position(&mouse_x, &mouse_y);
+
+    ctr_stereo_render_eyes(eyePixels[0], eyePixels[1], stereoStrength,
+            (const unsigned char*)surface->pixels, surface->pitch, map, STEREO_MAP_WIDTH,
+            (int)field->src_x, (int)field->src_y, mouse_x, mouse_y);
+
+    for (int eye = 0; eye < 2; eye++) {
+        const uint8_t* src = eyePixels[eye];
+        for (int y = 0; y < STEREO_VIEW_HEIGHT; y++) {
+            uint8_t* dst = eyeTextureData + (eye * STEREO_VIEW_HEIGHT + y) * eyeTextureSize * 3;
+            for (int x = 0; x < STEREO_VIEW_WIDTH; x++) {
+                const SDL_Color* color = &palette[*src++];
+                *dst++ = color->b;
+                *dst++ = color->g;
+                *dst++ = color->r;
+            }
+        }
+    }
+
+    GSPGPU_FlushDataCache(eyeTextureData, eyeTextureSize * eyeTextureSize * 3);
+    C3D_SyncDisplayTransfer((u32*)eyeTextureData, GX_BUFFER_DIM(eyeTextureSize, eyeTextureSize),
+            (u32*)eye_tex.data, GX_BUFFER_DIM(eyeTextureSize, eyeTextureSize), TEXTURE_TRANSFER_FLAGS);
+}
+
 void ctr_gfx_draw(SDL_Surface* gSdlSurface)
 {
+    updateStereo();
+
     C3D_BindProgram(&program);
 
     uLoc_projection = shaderInstanceGetUniformLocation(program.vertexShader, "projection");
@@ -282,7 +372,10 @@ void ctr_gfx_draw(SDL_Surface* gSdlSurface)
 
     int chunk = 16;
 
-    for (int y = 0; y < surfaceHeight; y++) {
+    // In 3D the map has its own pictures, so only the interface is needed.
+    bool isStereoMap = ctr_gfx.isStereo && ctr_rectMap.active == DISPLAY_GUI;
+
+    for (int y = isStereoMap ? INTERFACE_TOP_Y : 0; y < surfaceHeight; y++) {
         Uint8* rowDst = dst + y * renderTextureStride;
         Uint8* rowSrc = src + y * surfaceWidth;
 
@@ -318,6 +411,9 @@ void ctr_gfx_draw(SDL_Surface* gSdlSurface)
 
     GSPGPU_FlushDataCache(render_tex.data, renderTextureByteCount);
 
+    if (isStereoMap)
+        updateEyes(gSdlSurface);
+
     C3D_TexBind(0, &render_tex);
 
     C3D_TexEnv* env = C3D_GetTexEnv(0);
@@ -333,10 +429,10 @@ void beginRender(bool vSync)
     C3D_FrameBegin(vSync ? C3D_FRAME_SYNCDRAW : 0);
 }
 
-void drawTopRenderTarget(uint32_t clearColor)
+void drawTopRenderTarget(C3D_RenderTarget* target, uint32_t clearColor)
 {
-    C3D_RenderTargetClear(topRenderTarget, C3D_CLEAR_ALL, clearColor, 0);
-    C3D_FrameDrawOn(topRenderTarget);
+    C3D_RenderTargetClear(target, C3D_CLEAR_ALL, clearColor, 0);
+    C3D_FrameDrawOn(target);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uLoc_projection, &topProjection);
     targetTop = true;
 }
@@ -365,11 +461,28 @@ void initTransferTexture()
     // Nearest sampling both ways: blending would alter pixels, notably when
     // wide mode draws each one into two columns.
     C3D_TexSetFilter(&render_tex, GPU_NEAREST, GPU_NEAREST);
+
+    size_t eyeTextureByteCount = eyeTextureSize * eyeTextureSize * 3;
+    eyeTextureData = (uint8_t *)linearAlloc(eyeTextureByteCount);
+    if (eyeTextureData == NULL || !C3D_TexInit(&eye_tex, eyeTextureSize, eyeTextureSize, GPU_RGB8)) {
+        GNWSystemError("eye texture failed\n");
+        exit(EXIT_FAILURE);
+    }
+    memset(eyeTextureData, 0, eyeTextureByteCount);
+    C3D_TexSetFilter(&eye_tex, GPU_NEAREST, GPU_NEAREST);
 }
 
 void ctr_gfx_reinit()
 {
     C3D_RenderTargetDelete(topRenderTarget);
+    if (topRightRenderTarget != NULL) {
+        C3D_RenderTargetDelete(topRightRenderTarget);
+        topRightRenderTarget = NULL;
+    }
+    if (ctr_gfx.isStereo) {
+        topRightRenderTarget = C3D_RenderTargetCreate(GSP_SCREEN_WIDTH, GSP_SCREEN_HEIGHT_TOP, GPU_RB_RGB8, GPU_RB_DEPTH16);
+        C3D_RenderTargetSetOutput(topRightRenderTarget, GFX_TOP, GFX_RIGHT, DISPLAY_TRANSFER_FLAGS);
+    }
 
     topRenderTarget = C3D_RenderTargetCreate(
             GSP_SCREEN_WIDTH, ctr_gfx.isWide ? GSP_SCREEN_HEIGHT_TOP_2X : GSP_SCREEN_HEIGHT_TOP, GPU_RB_RGB8, GPU_RB_DEPTH16);
@@ -398,7 +511,10 @@ void ctr_gfx_init()
 
     gfxInitDefault();
 
-    if (is2DS == 1) {
+    // This is 1 on every console except the old 2DS, which has neither wide
+    // mode nor 3D.
+    canBeWide = is2DS == 1;
+    if (canBeWide) {
         gfxSetWide(true);
         ctr_gfx.isWide = gfxIsWide();
     } else
@@ -448,6 +564,8 @@ void ctr_gfx_exit()
     DVLB_Free(vshader_dvlb);
 
     linearFree(renderTextureData);
+    linearFree(eyeTextureData);
+    C3D_TexDelete(&eye_tex);
     C3D_TexDelete(&render_tex);
     C3D_TexDelete(&static_tex);
 
