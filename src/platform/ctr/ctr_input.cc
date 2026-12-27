@@ -373,7 +373,10 @@ int ctr_input_frame(void)
 
 bool ctr_input_key_pressed(void)
 {
-    bool pressed = (ctr_input.frame.kHeld && (!(oldpad)));
+    // The sticks look around during movies, so they must not count as a key.
+    const u32 sticks = KEY_CPAD_UP | KEY_CPAD_DOWN | KEY_CPAD_LEFT | KEY_CPAD_RIGHT
+            | KEY_CSTICK_UP | KEY_CSTICK_DOWN | KEY_CSTICK_LEFT | KEY_CSTICK_RIGHT;
+    bool pressed = (ctr_input.frame.kHeld & ~sticks) && !(oldpad & ~sticks);
     oldpad = ctr_input.frame.kHeld;
 
     return pressed;

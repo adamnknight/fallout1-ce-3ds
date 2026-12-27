@@ -206,7 +206,7 @@ static void updateView()
     if (ctr_rectMap.active == DISPLAY_MOVIE) {
         circlePosition circle;
         hidCircleRead(&circle);
-        ctr_view_movie(abs(circle.dx) < 30 ? 0 : circle.dx / 30);
+        ctr_view_movie(circle.dx, circle.dy);
     } else if (ctr_rectMap.active == DISPLAY_SPLASH) {
         ctr_view_follow(ctr_view.bot_x);
     } else {
@@ -238,12 +238,11 @@ void drawRects()
         drawBar(0);
     } else if (ctr_rectMap.active == DISPLAY_FIELD) {
         drawMapRect(rectMaps[DISPLAY_FIELD][0], 0);
+    } else if (ctr_rectMap.active == DISPLAY_MOVIE) {
+        drawRect(MOVIE_SUBTITLE_X, MOVIE_SUBTITLE_Y, MOVIE_SUBTITLE_WIDTH, MOVIE_SUBTITLE_HEIGHT,
+                0, (240 - MOVIE_SUBTITLE_HEIGHT) / 2, MOVIE_SUBTITLE_WIDTH, MOVIE_SUBTITLE_HEIGHT);
     } else {
-        // Movies end at line 480, which leaves 160 lines for the bottom screen.
-        int height = 480 - ctr_view.bot_y;
-        if (height > 240)
-            height = 240;
-        drawRect(ctr_view.bot_x, ctr_view.bot_y, 320, height, 0, 240 - height, 320, height);
+        drawRect(ctr_view.bot_x, ctr_view.bot_y, 320, 240, 0, 0, 320, 240);
     }
 
 #ifdef _DEBUG_OVERLAY

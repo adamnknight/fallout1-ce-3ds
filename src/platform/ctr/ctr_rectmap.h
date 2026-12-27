@@ -77,7 +77,7 @@ void setIndicatorSlotNum(int count);
 
 // 1:1 view of the 640x480 game screen, used for everything except gameplay.
 // The top screen shows 400x240 starting at (top_x, top_y), the bottom screen
-// 320x240 (320x160 for movies) starting at (bot_x, bot_y).
+// 320x240 starting at (bot_x, bot_y). Movies only use the top part.
 struct ctr_view_t {
     int top_x, top_y;
     int bot_x, bot_y;
@@ -86,8 +86,16 @@ extern ctr_view_t ctr_view;
 
 // Pans the view so that the cursor stays visible.
 void ctr_view_follow(int mouse_x);
-// Fixed rows with a manually panned column, for movies.
-void ctr_view_movie(int pan_dx);
+
+// Movies fill the top screen with an unscaled 400x240 crop, centred unless the
+// circle pad is held. The strip below the picture, where the subtitles are,
+// goes on the bottom screen.
+#define MOVIE_SUBTITLE_X 160
+#define MOVIE_SUBTITLE_Y 400
+#define MOVIE_SUBTITLE_WIDTH 320
+#define MOVIE_SUBTITLE_HEIGHT 80
+
+void ctr_view_movie(int pad_x, int pad_y);
 
 // Sizes the gameplay view for the screen it is on, without scaling.
 void setRectMapField(bool isTop);

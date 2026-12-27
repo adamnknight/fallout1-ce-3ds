@@ -17,7 +17,12 @@ namespace fallout {
 #define BOTTOM_WIDTH 320
 #define SCREEN_HEIGHT 240
 
-#define MOVIE_TOP_Y 80
+#define MOVIE_TOP_X 120
+#define MOVIE_TOP_Y 120
+#define MOVIE_PAN_X 120
+#define MOVIE_PAN_Y 40
+#define PAD_DEADZONE 30
+#define PAD_RANGE 140
 
 rectMap_t ***rectMaps = { NULL };
 int *numRectsInMap = { NULL };
@@ -67,11 +72,17 @@ void ctr_view_follow(int mouse_x)
     ctr_view.bot_y = SCREEN_HEIGHT;
 }
 
-void ctr_view_movie(int pan_dx)
+static int pad_to_offset(int pad, int limit)
 {
-    view_set_x(ctr_view.bot_x + pan_dx);
-    ctr_view.top_y = MOVIE_TOP_Y;
-    ctr_view.bot_y = MOVIE_TOP_Y + SCREEN_HEIGHT;
+    int amount = clamp_int(abs(pad) - PAD_DEADZONE, 0, PAD_RANGE - PAD_DEADZONE);
+    int offset = amount * limit / (PAD_RANGE - PAD_DEADZONE);
+    return pad < 0 ? -offset : offset;
+}
+
+void ctr_view_movie(int pad_x, int pad_y)
+{
+    ctr_view.top_x = MOVIE_TOP_X + pad_to_offset(pad_x, MOVIE_PAN_X);
+    ctr_view.top_y = MOVIE_TOP_Y - pad_to_offset(pad_y, MOVIE_PAN_Y);
 }
 
 

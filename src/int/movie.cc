@@ -21,6 +21,10 @@
 #include "plib/gnw/text.h"
 #include "plib/gnw/winmain.h"
 
+#ifdef __3DS__
+#include "platform/ctr/ctr_rectmap.h"
+#endif
+
 namespace fallout {
 
 typedef void(MovieCallback)();
@@ -767,6 +771,15 @@ static void doSubtitle()
     int v1 = text_height();
     int v2 = (480 - lastMovieH - lastMovieY - v1) / 2 + lastMovieH + lastMovieY;
 
+    int subtitleX = 0;
+#ifdef __3DS__
+    // Wrap to the bottom screen, which shows only this part of the window.
+    subtitleX = MOVIE_SUBTITLE_X;
+    subtitleW = MOVIE_SUBTITLE_WIDTH;
+    subtitleH = MOVIE_SUBTITLE_HEIGHT;
+    v2 = MOVIE_SUBTITLE_Y;
+#endif
+
     if (subtitleH + v2 > windowGetYres()) {
         subtitleH = windowGetYres() - v2;
     }
@@ -782,7 +795,7 @@ static void doSubtitle()
 
         MovieSubtitleListNode* next = subtitleList->next;
 
-        win_fill(GNWWin, 0, v2, subtitleW, subtitleH, 0);
+        win_fill(GNWWin, subtitleX, v2, subtitleW, subtitleH, 0);
 
         int oldFont;
         if (subtitleFont != -1) {
@@ -791,13 +804,13 @@ static void doSubtitle()
         }
 
         int colorIndex = (subtitleR << 10) | (subtitleG << 5) | subtitleB;
-        windowWrapLine(GNWWin, subtitleList->text, subtitleW, subtitleH, 0, v2, colorTable[colorIndex] | 0x2000000, TEXT_ALIGNMENT_CENTER);
+        windowWrapLine(GNWWin, subtitleList->text, subtitleW, subtitleH, subtitleX, v2, colorTable[colorIndex] | 0x2000000, TEXT_ALIGNMENT_CENTER);
 
         Rect rect;
-        rect.lrx = subtitleW;
+        rect.lrx = subtitleX + subtitleW;
         rect.uly = v2;
         rect.lry = v2 + subtitleH;
-        rect.ulx = 0;
+        rect.ulx = subtitleX;
         win_draw_rect(GNWWin, &rect);
 
         myfree(subtitleList->text, __FILE__, __LINE__); // "..\\int\\MOVIE.C", 1108
