@@ -318,6 +318,9 @@ static void movie_MVE_ShowFrame(SDL_Surface* surface, int srcWidth, int srcHeigh
     }
 
     SDL_SetSurfacePalette(surface, gSdlSurface->format->palette);
+#ifdef __3DS__
+    ctr_view_set_movie(destRect.x, destRect.y, srcWidth, srcHeight);
+#endif
     SDL_BlitSurface(surface, &srcRect, gSdlSurface, &destRect);
 #ifndef __3DS__
     SDL_BlitSurface(gSdlSurface, NULL, gSdlTextureSurface, NULL);

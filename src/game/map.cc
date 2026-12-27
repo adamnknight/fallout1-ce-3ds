@@ -41,6 +41,10 @@
 #include "plib/gnw/memory.h"
 #include "plib/gnw/svga.h"
 
+#ifdef __3DS__
+#include "platform/ctr/ctr_stereo.h"
+#endif
+
 namespace fallout {
 
 static int map_age_dead_critters();
@@ -797,6 +801,9 @@ int map_scroll(int dx, int dy)
         dest += step;
         src += step;
     }
+#ifdef __3DS__
+    ctr_stereo_scroll(screenDx, screenDy);
+#endif
 
     if (screenDx != 0) {
         map_scroll_refresh(&r2);
@@ -1609,6 +1616,9 @@ static void map_scroll_refresh_game(Rect* rect)
         rectGetHeight(&rectToUpdate),
         rectGetWidth(&map_display_rect),
         0);
+#ifdef __3DS__
+    ctr_stereo_clear(rectToUpdate.ulx, rectToUpdate.uly, rectGetWidth(&rectToUpdate), rectGetHeight(&rectToUpdate));
+#endif
 
     square_render_floor(&rectToUpdate, map_elevation);
     grid_render(&rectToUpdate, map_elevation);
@@ -1631,6 +1641,9 @@ static void map_scroll_refresh_mapper(Rect* rect)
         rectGetHeight(&rectToUpdate),
         rectGetWidth(&map_display_rect),
         0);
+#ifdef __3DS__
+    ctr_stereo_clear(rectToUpdate.ulx, rectToUpdate.uly, rectGetWidth(&rectToUpdate), rectGetHeight(&rectToUpdate));
+#endif
 
     square_render_floor(&rectToUpdate, map_elevation);
     grid_render(&rectToUpdate, map_elevation);

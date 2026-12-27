@@ -141,6 +141,7 @@ int gmovie_play(int game_movie, int game_movie_flags)
     }
 
 #ifdef __3DS__
+    ctr_view_set_movie(gameMovieWindowX, gameMovieWindowY + 80, GAME_MOVIE_WINDOW_WIDTH, 320);
     setActiveRectMap(DISPLAY_MOVIE);
 #endif
 

@@ -29,6 +29,10 @@
 #include "plib/gnw/memory.h"
 #include "plib/gnw/svga.h"
 
+#ifdef __3DS__
+#include "platform/ctr/ctr_stereo.h"
+#endif
+
 namespace fallout {
 
 static int obj_read_obj(Object* obj, DB_FILE* stream);
@@ -4447,6 +4451,10 @@ static void obj_render_outline(Object* object, Rect* rect)
         unsigned char* dest = back_buf + buf_full * object->sy + object->sx;
         int destStep = buf_full - frameWidth;
 
+#ifdef __3DS__
+        ctr_stereo_mark_outline(src, frameWidth, frameHeight, object->sx, object->sy, object->sy + frameHeight - 1, (object->flags & OBJECT_FLAT) != 0);
+#endif
+
         unsigned char color;
         unsigned char* v47 = NULL;
         unsigned char* v48 = NULL;
@@ -4621,6 +4629,17 @@ static void obj_render_outline(Object* object, Rect* rect)
     art_ptr_unlock(cacheEntry);
 }
 
+#ifdef __3DS__
+static void ctr_stereo_mark_object(Object* object, unsigned char* src, int width, int height, int pitch, int x, int y, int frameHeight)
+{
+    if ((object->flags & OBJECT_FLAT) != 0) {
+        ctr_stereo_mark_height(src, width, height, pitch, x, y, 0);
+    } else {
+        ctr_stereo_mark(src, width, height, pitch, x, y, object->sy + frameHeight - 1);
+    }
+}
+#endif
+
 // 0x480868
 static void obj_render_object(Object* object, Rect* rect, int light)
 {
@@ -4686,6 +4705,9 @@ static void obj_render_object(Object* object, Rect* rect, int light)
             frameWidth,
             back_buf + buf_full * objectRect.uly + objectRect.ulx,
             buf_full);
+#ifdef __3DS__
+        ctr_stereo_mark_object(object, src, objectWidth, objectHeight, frameWidth, objectRect.ulx, objectRect.uly, frameHeight);
+#endif
         art_ptr_unlock(cacheEntry);
         return;
     }
@@ -4784,6 +4806,9 @@ static void obj_render_object(Object* object, Rect* rect, int light)
                         if (v21->ulx <= v21->lrx && v21->uly <= v21->lry) {
                             unsigned char* sp = src + frameWidth * (v21->uly - objectRect.uly) + (v21->ulx - objectRect.ulx);
                             dark_trans_buf_to_buf(sp, v21->lrx - v21->ulx + 1, v21->lry - v21->uly + 1, frameWidth, back_buf, v21->ulx, v21->uly, buf_full, light);
+#ifdef __3DS__
+                            ctr_stereo_mark(sp, v21->lrx - v21->ulx + 1, v21->lry - v21->uly + 1, frameWidth, v21->ulx, v21->uly, object->sy + frameHeight - 1);
+#endif
                         }
                     }
 
@@ -4798,6 +4823,18 @@ static void obj_render_object(Object* object, Rect* rect, int light)
                         mask + eggWidth * (updatedEggRect.uly - eggRect.uly) + (updatedEggRect.ulx - eggRect.ulx),
                         eggWidth,
                         light);
+#ifdef __3DS__
+                    ctr_stereo_mark_masked(
+                        src + frameWidth * (updatedEggRect.uly - objectRect.uly) + (updatedEggRect.ulx - objectRect.ulx),
+                        updatedEggRect.lrx - updatedEggRect.ulx + 1,
+                        updatedEggRect.lry - updatedEggRect.uly + 1,
+                        frameWidth,
+                        updatedEggRect.ulx,
+                        updatedEggRect.uly,
+                        object->sy + frameHeight - 1,
+                        mask + eggWidth * (updatedEggRect.uly - eggRect.uly) + (updatedEggRect.ulx - eggRect.ulx),
+                        eggWidth);
+#endif
                     art_ptr_unlock(eggHandle);
                     art_ptr_unlock(cacheEntry);
                     return;
@@ -4826,6 +4863,9 @@ static void obj_render_object(Object* object, Rect* rect, int light)
         break;
     default:
         dark_trans_buf_to_buf(src, objectWidth, objectHeight, frameWidth, back_buf, objectRect.ulx, objectRect.uly, buf_full, light);
+#ifdef __3DS__
+        ctr_stereo_mark_object(object, src, objectWidth, objectHeight, frameWidth, objectRect.ulx, objectRect.uly, frameHeight);
+#endif
         break;
     }
 

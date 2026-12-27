@@ -42,15 +42,15 @@ GRAPHICS    := os/ctr/gfx
 ROMFS       := romfs
 GFXBUILD    := $(ROMFS)/gfx
 
-APP_TITLE           := Fallout 1to1
+APP_TITLE           := Fallout 3D test
 APP_DESCRIPTION     := Fallout-ce port for 3DS
 APP_AUTHOR          := MrHuu
 
 APP_PRODUCT_CODE    := CTR-P-FALLOUT
-APP_UNIQUE_ID       := 0xDA3A5
+APP_UNIQUE_ID       := 0xDA3A6
 APP_VERSION_MAJOR   := 0
 APP_VERSION_MINOR   := 0
-APP_VERSION_MICRO   := 7
+APP_VERSION_MICRO   := 8
 
 APP_RSF             := $(TOPDIR)/os/ctr/template.rsf
 APP_ICON            := $(TOPDIR)/os/ctr/icon.png
